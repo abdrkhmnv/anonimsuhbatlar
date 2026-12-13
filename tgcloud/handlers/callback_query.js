@@ -1,0 +1,221 @@
+import { api, db } from 'sdk';
+import { eq, and } from 'sdk/db';
+import { messages } from '../schema.js';
+import { isAdmin } from '../lib/config.js';
+import { send, edit, removeMessage } from '../lib/ui.js';
+import {
+  touchUser, getUser, addBlock, removeBlock, clearBlocks, isBlockedBy,
+} from '../lib/users.js';
+import { showHome, showPrompt, deliveredKeyboard } from '../lib/flows.js';
+import {
+  editPanel, editHelp, runCheck, setSession, getSession, createBroadcast,
+  runBroadcast, stopBroadcast, progressText,
+} from '../lib/admin.js';
+
+async function getMessage(id) {
+  if (!Number.isSafeInteger(id) || id <= 0) return null;
+  return db.select().from(messages).where(eq(messages.id, id)).get();
+}
+
+// Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
+// ikki foydalanuvchi orasida haqiqatan xabar bo'lganini tekshiradi.
+async function hadConversation(a, b) {
+  const row = await db.select().from(messages)
+    .where(and(eq(messages.senderId, a), eq(messages.recipientId, b)))
+    .get();
+  return !!row;
+}
+
+export default async function handler(query) {
+  if (!query?.id || !query.from) return;
+
+  const userId = query.from.id;
+  const chatId = query.message?.chat?.id;
+  const messageId = query.message?.message_id;
+  const data = query.data || '';
+
+  let answered = false;
+  const answer = async (text, alert = false) => {
+    if (answered) return;
+    answered = true;
+    try {
+      await api.answerCallbackQuery({
+        callback_query_id: query.id,
+        ...(text ? { text, show_alert: alert } : {}),
+      });
+    } catch (_) {}
+  };
+
+  try {
+    if (!chatId) return;
+    await touchUser(query.from);
+
+    const [cmd, sub, ...args] = data.split(':');
+
+    // ---------------- ADMIN ----------------
+    if (cmd === 'adm' || cmd === 'admin_stats') {
+      if (!isAdmin(userId)) return answer('⛔ Faqat admin uchun.', true);
+      const action = cmd === 'admin_stats' ? 'home' : sub;
+
+      if (action === 'home') {
+        await answer('🔄 Yangilandi');
+        return editPanel(chatId, messageId);
+      }
+      if (action === 'help') {
+        await answer();
+        return editHelp(chatId, messageId);
+      }
+      if (action === 'chk') {
+        await answer('🔍 Tekshirilmoqda, biroz kuting...');
+        await edit(chatId, messageId, '🔍 Tekshirilmoqda, biroz kuting...');
+        return runCheck(chatId, messageId, args[0], args[1], args[2]);
+      }
+      return answer();
+    }
+
+    if (cmd === 'bc' || cmd === 'broadcast') {
+      if (!isAdmin(userId)) return answer('⛔ Faqat admin uchun.', true);
+
+      if (sub === 'start') {
+        await setSession(userId, 1, null);
+        await answer();
+        return send(chatId,
+          '📢 OMMAVIY E’LON\n\n' +
+          'Tarqatiladigan xabarni shu chatga yuboring.\n' +
+          'Matn, rasm, video, GIF, stiker, audio yoki ovozli xabar bo‘lishi mumkin.\n\n' +
+          'Yuborishdan oldin uni ko‘rib chiqib, tasdiqlaysiz.\n\n' +
+          'Bekor qilish: /cancelbroadcast');
+      }
+
+      if (sub === 'cancel') {
+        await setSession(userId, 0, null);
+        await answer('❌ Bekor qilindi');
+        return edit(chatId, messageId, '❌ E’lon bekor qilindi.');
+      }
+
+      if (sub === 'send') {
+        const draftId = Number(args[0]);
+        const session = await getSession(userId);
+        if (
+          !Number.isSafeInteger(draftId) || !session ||
+          Number(session.active) !== 0 || Number(session.draftMessageId) !== draftId
+        ) {
+          return answer('⚠️ E’lon topilmadi yoki allaqachon yuborilgan.', true);
+        }
+        await setSession(userId, 0, null);
+        const id = await createBroadcast(userId, chatId, draftId);
+        await answer('📢 Yuborish boshlandi');
+        await edit(chatId, messageId, '⏳ E’lon tarqatilmoqda, biroz kuting...');
+        return runBroadcast(id, chatId, messageId);
+      }
+
+      if (sub === 'cont') {
+        await answer('▶️ Davom etmoqda...');
+        const res = await runBroadcast(Number(args[0]), chatId, messageId);
+        if (res === null) await send(chatId, '⏳ E’lon allaqachon yuborilmoqda yoki yakunlangan.');
+        return;
+      }
+
+      if (sub === 'stop') {
+        const b = await stopBroadcast(Number(args[0]));
+        await answer('⛔ To‘xtatildi');
+        if (b) {
+          return edit(chatId, messageId, '⛔ E’lon to‘xtatildi.\n\n' + progressText(b, true).split('\n\n')[1], {
+            reply_markup: { inline_keyboard: [[{ text: '⬅️ Admin panelga qaytish', callback_data: 'adm:home' }]] },
+          });
+        }
+        return;
+      }
+      return answer();
+    }
+
+    // ---------------- FOYDALANUVCHI ----------------
+    if (cmd === 'cancel') {
+      await answer('Bekor qilindi');
+      await removeMessage(chatId, messageId);
+      return showHome(chatId, userId);
+    }
+
+    // Javob berish: r:<xabar raqami> — faqat xabarni olgan odam bosa oladi
+    if (cmd === 'r') {
+      const msg = await getMessage(Number(sub));
+      if (!msg || msg.recipientId !== userId) return answer('⚠️ Xabar topilmadi.', true);
+      if (await isBlockedBy(msg.senderId, userId)) {
+        return answer('🚫 Bu foydalanuvchi sizdan xabar qabul qilmaydi.', true);
+      }
+      await answer();
+      return showPrompt(chatId, userId, msg.senderId, { isReply: true });
+    }
+
+    // Yana yuborish: a:<xabar raqami> — faqat yuboruvchi bosa oladi
+    if (cmd === 'a') {
+      const msg = await getMessage(Number(sub));
+      if (!msg || msg.senderId !== userId) return answer('⚠️ Xabar topilmadi.', true);
+      const target = await getUser(msg.recipientId);
+      if (!target) return answer('⚠️ Foydalanuvchi topilmadi.', true);
+      await answer();
+      await removeMessage(chatId, messageId);
+      return showPrompt(chatId, userId, msg.recipientId, {
+        isReply: Number(msg.isReply) === 1,
+        targetName: Number(msg.isReply) === 1 ? null : (target.firstName || 'Foydalanuvchi'),
+      });
+    }
+
+    // Bloklash / blokdan chiqarish: b:<xabar raqami>, u:<xabar raqami>
+    if (cmd === 'b' || cmd === 'u') {
+      const msg = await getMessage(Number(sub));
+      if (!msg || msg.recipientId !== userId) return answer('⚠️ Xabar topilmadi.', true);
+
+      if (cmd === 'b') {
+        await addBlock(userId, msg.senderId);
+        await answer('🚫 Yuboruvchi bloklandi. U endi sizga yoza olmaydi.', true);
+      } else {
+        await removeBlock(userId, msg.senderId);
+        await answer('🔓 Blokdan chiqarildi.', true);
+      }
+      try {
+        await api.editMessageReplyMarkup({
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: deliveredKeyboard(msg.id, cmd === 'b'),
+        });
+      } catch (_) {}
+      return;
+    }
+
+    // Barcha bloklarni tozalash
+    if (cmd === 'ub') {
+      await clearBlocks(userId);
+      await answer('🔓 Barcha bloklar olib tashlandi.', true);
+      await removeMessage(chatId, messageId);
+      return showHome(chatId, userId);
+    }
+
+    // ---- Eski versiya tugmalari ----
+    if (cmd === 'reply' || cmd === 'again') {
+      const targetId = Number(sub);
+      if (!Number.isSafeInteger(targetId) || targetId === userId) return answer();
+      const ok = cmd === 'reply'
+        ? await hadConversation(targetId, userId)
+        : await hadConversation(userId, targetId);
+      const target = ok ? await getUser(targetId) : null;
+      if (!target) return answer('⚠️ Xabar topilmadi.', true);
+      if (await isBlockedBy(targetId, userId)) {
+        return answer('🚫 Bu foydalanuvchi sizdan xabar qabul qilmaydi.', true);
+      }
+      await answer();
+      if (cmd === 'again') await removeMessage(chatId, messageId);
+      return showPrompt(chatId, userId, targetId, {
+        isReply: cmd === 'reply',
+        targetName: cmd === 'again' ? (target.firstName || 'Foydalanuvchi') : null,
+      });
+    }
+
+    return answer();
+  } catch (error) {
+    console.error('Callback handler error:', error?.description || error?.message || error);
+    await answer('⚠️ Xatolik yuz berdi. Qayta urinib ko‘ring.', true);
+  } finally {
+    await answer();
+  }
+}

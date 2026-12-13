@@ -1,0 +1,69 @@
+import { table, integer, text, index } from 'sdk/db';
+
+// Eslatma: bu fayl o'zgarganidan keyin `npx tgcloud migrate` ni ishga tushiring.
+// Yangi ustunlar faqat QO'SHILADI — mavjud ma'lumotlar o'chmaydi.
+
+export const users = table('users', {
+  tgId: integer('tg_id').primaryKey(),
+  publicCode: text('public_code').notNull().unique(),
+  firstName: text('first_name'),
+  pendingRecipientId: integer('pending_recipient_id'),
+  pendingReplyTo: integer('pending_reply_to'), // 1 = javob yozilyapti
+  pendingPromptMessageId: integer('pending_prompt_message_id'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+
+  // Yangi: botni bloklaganlik holati
+  botBlocked: integer('bot_blocked').notNull().default(0),
+  blockedBotAt: integer('blocked_bot_at', { mode: 'timestamp' }), // null = sana noma'lum
+  // Yangi: oxirgi faollik (xabar yoki tugma)
+  lastActiveAt: integer('last_active_at', { mode: 'timestamp' }),
+});
+
+export const messages = table('messages', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  senderId: integer('sender_id').notNull(),
+  recipientId: integer('recipient_id').notNull(),
+  text: text('text').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+
+  // Yangi: xabar turi (text, photo, video, sticker, voice, ...)
+  kind: text('kind').notNull().default('text'),
+  // Yangi: 1 = "Javob berish" orqali yuborilgan
+  isReply: integer('is_reply').notNull().default(0),
+}, (t) => ({
+  recipientIdx: index('idx_messages_recipient').on(t.recipientId),
+  senderIdx: index('idx_messages_sender').on(t.senderId),
+}));
+
+// Foydalanuvchilar bir-birini bloklashi (blocker -> blocked)
+export const blocks = table('blocks', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  blockerId: integer('blocker_id').notNull(),
+  blockedId: integer('blocked_id').notNull(),
+}, (t) => ({
+  blockPairIdx: index('idx_blocks_pair').on(t.blockerId, t.blockedId),
+}));
+
+// Admin e'lon tayyorlayotgan holat
+export const broadcastSessions = table('broadcast_sessions', {
+  adminId: integer('admin_id').primaryKey(),
+  active: integer('active').notNull().default(0),
+  draftMessageId: integer('draft_message_id'),
+});
+
+// Yangi: har bir ommaviy e'lon va uning natijasi
+export const broadcasts = table('broadcasts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  adminId: integer('admin_id').notNull(),
+  fromChatId: integer('from_chat_id').notNull(),
+  messageId: integer('message_id').notNull(),
+  status: text('status').notNull().default('running'), // running | done | cancelled
+  lastTgId: integer('last_tg_id').notNull().default(0), // qayerda to'xtagani
+  total: integer('total').notNull().default(0),
+  sent: integer('sent').notNull().default(0),
+  blocked: integer('blocked').notNull().default(0),
+  failed: integer('failed').notNull().default(0),
+  lockedUntil: integer('locked_until').notNull().default(0),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  finishedAt: integer('finished_at', { mode: 'timestamp' }),
+});

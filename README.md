@@ -1,0 +1,66 @@
+# Anonim suhbatlar bot — @anonimsuhbatlar_robot
+
+Telegram'da anonim xabar qabul qilish boti. Har bir foydalanuvchi shaxsiy havola oladi.
+Havolani ochgan odam unga anonim xabar yuboradi, xabar olgan odam esa javob qaytarishi yoki
+yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasida ishlaydi.
+
+## Imkoniyatlar
+
+- Shaxsiy havola va "🔗 Ulashish" tugmasi
+- Matn, rasm, video, GIF, stiker, ovozli, video xabar, audio, fayl, so‘rovnoma, joylashuv va boshqalar
+- "↩️ Javob berish" — anonim suhbatni davom ettirish
+- "🚫 Bloklash" / "🔓 Blokdan chiqarish" — keraksiz yuboruvchini to‘sish
+- Havola egasining ismi ko‘rinadi, **yuboruvchi hech qayerda ko‘rinmaydi** (tugmalarda faqat xabar raqami turadi)
+- Bot guruhlarda javob bermaydi, faqat shaxsiy chatda ishlaydi
+
+## Admin panel — `/admin`
+
+| Bo‘lim | Nimani ko‘rsatadi |
+|---|---|
+| 👥 Foydalanuvchilar | jami, faol (botni bloklamagan), botni bloklagan — foizi bilan |
+| 🆕 Yangi qo‘shilganlar | bugun, kecha, oxirgi 7 va 30 kun |
+| ⛔ Botni bloklaganlar | bugun, oxirgi 7 kun, jami |
+| 🔥 Faollik | bugun va oxirgi 7 kunda botdan foydalanganlar |
+| 💬 Anonim xabarlar | jami, bugun, kecha, 7/30 kun, javoblar, matn/media, nechta kishi yozgan va olgan |
+| 🚫 Bloklar | foydalanuvchilar bir-birini necha marta bloklagan |
+| 📢 Oxirgi e’lon | yetkazildi / bloklagan / xatolik |
+
+Tugmalar: **🔄 Yangilash**, **🔍 Bloklaganlarni tekshirish**, **📢 Ommaviy e’lon yuborish**, **ℹ️ Yordam**.
+
+Bot bloklanishi `my_chat_member` yangilanishi orqali avtomatik qayd etiladi. Bu yangilanishdan
+oldin bloklaganlarni aniqlash uchun admin paneldagi **🔍 Bloklaganlarni tekshirish** tugmasini bir marta bosing.
+
+Ommaviy e’lon va tekshiruv bir bosishda ~12 soniya ishlaydi. Foydalanuvchilar ko‘p bo‘lsa,
+**▶️ Davom ettirish** tugmasi chiqadi — bir xil odamga ikki marta yuborilmaydi.
+
+## Tuzilma
+
+```
+tgcloud/
+  schema.js                  — ma'lumotlar bazasi jadvallari
+  lib/config.js              — admin ID va sozlamalar (faqat shu yerda!)
+  lib/ui.js                  — xabar yuborish, premium emoji, sana/son formatlash
+  lib/users.js               — foydalanuvchilar va bloklar
+  lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish
+  lib/admin.js               — statistika, admin panel, e'lon, tekshiruv
+  handlers/message.js        — kelgan xabarlar
+  handlers/callback_query.js — tugmalar
+  handlers/my_chat_member.js — botni bloklash / blokdan chiqarish
+```
+
+Adminni o‘zgartirish: `tgcloud/lib/config.js` → `ADMIN_IDS`.
+
+## Yuklash (Termux)
+
+```bash
+git pull
+npm install
+npx tgcloud login     # faqat birinchi marta: loyihani botga ulash
+npx tgcloud push      # kodni yuklash (webhook avtomatik yangilanadi)
+npx tgcloud migrate   # bazaga yangi ustun/jadvallarni qo'shish (schema.js o'zgarganda)
+```
+
+`push` bazaga tegmaydi. `schema.js` o‘zgargan bo‘lsa, `migrate` ni albatta ishga tushiring.
+Migratsiya faqat yangi ustun va jadval qo‘shadi, eski ma’lumotlar saqlanib qoladi.
+
+> ⚠️ `.tgcloud/` papkasida botning maxfiy kaliti bor. U `.gitignore` da — hech qachon repoga qo‘shmang.
