@@ -50,7 +50,21 @@ tgcloud/
 
 Adminni o‘zgartirish: `tgcloud/lib/config.js` → `ADMIN_IDS`.
 
-## Yuklash (Termux)
+## Avtomatik yuklash (GitHub Actions)
+
+`main` branchga har push bo‘lganda bot o‘zi yangilanadi: avval baza (`migrate`), keyin kod (`push`).
+Faqat bir marta sozlash kerak:
+
+1. @BotFather → botingiz → **Serverless** → **CLI Access** → **Access token** — tokenni nusxalang.
+2. Repo → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**
+   - Name: `TGCLOUD_TOKEN`
+   - Secret: nusxalangan token
+3. **Actions** bo‘limida "Botni yuklash" jarayonini kuzating (yoki **Run workflow** bilan qo‘lda ishga tushiring).
+
+> GitHub asosiy manba bo‘ladi: Termux'dan to‘g‘ridan-to‘g‘ri `tgcloud push` qilingan o‘zgarishlar
+> keyingi GitHub yuklanishida ustidan yoziladi. O‘zgarishni avval GitHub'ga push qiling.
+
+## Qo‘lda yuklash (Termux)
 
 ```bash
 git pull

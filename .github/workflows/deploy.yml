@@ -1,0 +1,56 @@
+# main branchga push bo'lganda botni Telegram Serverless'ga avtomatik yuklaydi.
+# Kerak: repo Settings → Secrets and variables → Actions → TGCLOUD_TOKEN
+# (token: @BotFather → bot → Serverless → CLI Access → Access token)
+
+name: Botni yuklash
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tgcloud/**'
+      - 'tgcloud.jsonc'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch: # Actions sahifasidan qo'lda ishga tushirish
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      TGCLOUD_TOKEN: ${{ secrets.TGCLOUD_TOKEN }}
+      TGCLOUD_NO_PAGER: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Token borligini tekshirish
+        run: |
+          if [ -z "$TGCLOUD_TOKEN" ]; then
+            echo "::error::TGCLOUD_TOKEN secret qo'shilmagan. Settings → Secrets and variables → Actions → New repository secret"
+            exit 1
+          fi
+
+      - run: npm ci
+
+      # 1) Avval baza: yangi ustun/jadvallar qo'shiladi. Eski kod bunda buzilmaydi.
+      #    Ustun faqat schema.js da .deprecated() bilan belgilangandagina o'chiriladi.
+      - name: Bazani yangilash
+        run: npx tgcloud migrate --local --yes
+
+      # 2) Keyin kod. GitHub — asosiy manba, shuning uchun --force.
+      - name: Kodni yuklash
+        run: npx tgcloud push --force
+
+      - name: Webhook holati
+        run: npx tgcloud webhook
+        continue-on-error: true
