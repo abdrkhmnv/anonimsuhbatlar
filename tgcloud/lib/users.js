@@ -77,15 +77,17 @@ export async function syncOldUsers() {
 
 // Ismi yoki username'i saqlanmagan eski foydalanuvchini Telegram'dan so'rab to'ldiradi
 export async function fillName(id) {
+  const found = {};
   try {
     const user = await getUser(id);
-    if (!user || user.username) return;
+    if (!user || user.username) return found;
     const chat = await api.getChat({ chat_id: id });
     const patch = {};
-    if (chat?.username) patch.username = chat.username;
-    if (chat?.first_name) patch.firstName = chat.first_name;
+    if (chat?.username) patch.username = found.username = chat.username;
+    if (chat?.first_name) patch.firstName = found.first_name = chat.first_name;
     if (Object.keys(patch).length) await db.update(users).set(patch).where(eq(users.tgId, id)).run();
   } catch (_) { /* bloklagan yoki o'chirilgan akkaunt ma'lumot bermasligi mumkin */ }
+  return found;
 }
 
 // blocked=true: botni bloklagan. `when` = null bo'lsa, sana noma'lum (tekshiruvda topilgan).
