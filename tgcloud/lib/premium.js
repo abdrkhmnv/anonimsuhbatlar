@@ -19,13 +19,13 @@ export const TERMS =
   '4. «Cheksiz» — bot ishlab turgan muddat davomida.\n' +
   '5. Qoidabuzarlik uchun ban qilinganlarga to‘lov qaytarilmaydi.\n' +
   '6. Premium yuboruvchining kimligini ko‘rsatmaydi.\n' +
-  '7. Muddat tugagach, avto javob ko‘rsatilmaydi va qo‘shimcha havolalar ishlamaydi. ' +
+  '7. Muddat tugagach, avto javob yuborilmaydi va qo‘shimcha havolalar ishlamaydi. ' +
   'Qayta olsangiz, tiklanadi.\n' +
   '8. Narxlar o‘zgarishi mumkin, olingan Premium muddati o‘zgarmaydi.\n\n' +
   'To‘lov bo‘yicha muammo: /paysupport. Telegram yordam xizmati bu xaridlar bo‘yicha yordam bermaydi.';
 
 const FEATURES =
-  '💬 Avto javob — havolangizni ochganlarga o‘z matningiz chiqadi\n' +
+  '💬 Avto javob — sizga xabar yozgan odamga matningiz darhol javob bo‘lib boradi\n' +
   '🔗 O‘zingiz nom beradigan 3 tagacha havola va ularning statistikasi\n' +
   '📣 Majburiy obunasiz va reklamasiz foydalanish';
 
@@ -161,7 +161,8 @@ export async function editGreeting(chatId, messageId, userId) {
   await setInput(userId, 'greeting');
   const rows = user.greeting ? [[{ text: '🗑 O‘chirish', callback_data: 'pm:greetoff' }], backRow] : [backRow];
   return edit(chatId, messageId,
-    '💬 AVTO JAVOB\n\n' + (user.greeting ? `Hozirgi matn:\n${user.greeting}\n\n` : '') +
+    '💬 AVTO JAVOB\n\nKimdir sizga anonim xabar yuborsa, shu matn unga o‘zi javob bo‘lib boradi ' +
+    '(bir suhbatda bir marta).\n\n' + (user.greeting ? `Hozirgi matn:\n${user.greeting}\n\n` : '') +
     `Yangi matnni yuboring (${GREETING_MAX} belgigacha).`,
     { reply_markup: { inline_keyboard: rows } });
 }
@@ -222,7 +223,7 @@ export async function handleInput(message, user) {
       return send(chatId, `⚠️ Matn ${GREETING_MAX} belgidan oshmasin (hozir ${text.length}).`);
     }
     await db.update(users).set({ greeting: text, inputMode: null }).where(eq(users.tgId, user.tgId)).run();
-    await send(chatId, '✅ Avto javob saqlandi.');
+    await send(chatId, '✅ Avto javob saqlandi. Endi sizga xabar yozgan odamga shu matn boradi.');
     return sendPremium(chatId, user.tgId);
   }
 

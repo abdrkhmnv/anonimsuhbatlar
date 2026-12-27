@@ -86,7 +86,6 @@ export async function openStart(chatId, userId, code) {
   if (via) await countVisit(via);
   return showPrompt(chatId, userId, recipient.tgId, {
     targetName: recipient.firstName || 'Foydalanuvchi',
-    greeting: isPremium(recipient) ? recipient.greeting : null,
     via,
   });
 }
@@ -97,7 +96,7 @@ export const PAUSED_TEXT = '⏸ Bu foydalanuvchi hozir yangi anonim xabar qabul 
 // ---------- "Xabar yozing" oynasi ----------
 
 export async function showPrompt(chatId, userId, targetId, {
-  isReply = false, targetName = null, quoteId = null, greeting = null, via = null,
+  isReply = false, targetName = null, quoteId = null, via = null,
 } = {}) {
   const user = await getUser(userId);
   if (user?.pendingExpiresAt == null) await removeMessage(chatId, user?.pendingPromptMessageId);
@@ -108,7 +107,6 @@ export async function showPrompt(chatId, userId, targetId, {
       'Bekor qilish uchun /cancel';
   } else if (targetName) {
     text = `👤 ${targetName} ga anonim xabar yozing!\n\n` +
-      (greeting ? `💬 ${targetName}: ${greeting}\n\n` : '') +
       '✍️ Matn, rasm, video, ovozli xabar, stiker — istalgan narsa.\n\n' +
       'Bekor qilish uchun /cancel';
   } else {
@@ -405,5 +403,26 @@ export async function afterSend(chatId, userId, result, { targetId, isReply, via
     expiresAt: nowSec() + SESSION_MINUTES * 60,
     via,
   });
+  if (!isReply) await autoReply(chatId, userId, targetId, result.msgId);
   return done;
+}
+
+// Premium avto javob: xabar yozgan odamga havola egasining matni javob bo'lib boradi.
+// Bir suhbatda bir marta — ketma-ket yozilgan xabarlarga takrorlanmaydi.
+async function autoReply(chatId, senderId, targetId, msgId) {
+  try {
+    const owner = await getUser(targetId);
+    if (!owner?.greeting || !isPremium(owner)) return;
+    const recent = await db.get(
+      `SELECT count(*) AS n FROM messages WHERE sender_id = :s AND recipient_id = :r AND id < :id
+       AND (CASE WHEN created_at > 100000000000 THEN created_at / 1000 ELSE created_at END) > :since`,
+      { ':s': senderId, ':r': targetId, ':id': msgId, ':since': nowSec() - SESSION_MINUTES * 60 },
+    );
+    if (Number(recent?.n)) return;
+    const reply = await send(chatId, `💬 ${owner.firstName || 'Foydalanuvchi'} (avto javob):\n\n${owner.greeting}`,
+      { link_preview_options: { is_disabled: true } });
+    await addLink(chatId, reply.message_id, msgId); // surib javob yozsa, shu odamga boradi
+  } catch (e) {
+    console.error('avto javob', e?.description || e?.message || e); // xabar baribir yetkazilgan
+  }
 }
