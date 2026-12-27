@@ -62,6 +62,12 @@ export function nowSec() {
   return Math.floor(Date.now() / 1000);
 }
 
+// Matnni belgi o'rtasidan kesmay qisqartiradi. Oddiy slice() emoji yoki bezakli harfni
+// (𝓐 kabi) ikkiga bo'lib qo'yadi va Telegram butun xabarni rad etadi.
+export function cut(value, length) {
+  return Array.from(String(value)).slice(0, length).join('');
+}
+
 // 1234567 -> "1 234 567"
 export function fmt(n) {
   return String(Number(n) || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');

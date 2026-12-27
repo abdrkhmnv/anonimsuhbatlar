@@ -3,7 +3,7 @@
 // Shu sababli "kimning havolasidan kirgan" va shikoyat bo'yicha cheklanganlar ro'yxati ham yo'q.
 import { api, db, InputFile } from 'sdk';
 import { ADMIN_IDS, TZ_OFFSET_SEC } from './config.js';
-import { send, edit, fmt, fmtDate, nowSec, toSec } from './ui.js';
+import { send, edit, fmt, fmtDate, nowSec, toSec, cut } from './ui.js';
 import { clearPending, syncOldUsers } from './users.js';
 import { setSession } from './admin.js';
 import { PLANS, LIFETIME } from './plans.js';
@@ -36,10 +36,10 @@ const pager = (act, page, pages) => [
   ...(page < pages ? [{ text: '👉 Keyingi', callback_data: `hp:${act}:${page + 1}` }] : []),
 ];
 const count = async (sql, p) => num((await db.get(`SELECT count(*) AS n FROM ${sql}`, p))?.n);
-const nameOf = (u) => String(u?.first_name || 'Ismsiz').slice(0, 30);
+const nameOf = (u) => cut(u?.first_name || 'Ismsiz', 30);
 const line = (u) => `${nameOf(u)}${u.username ? ` @${u.username}` : ''}\nID: ${u.tg_id}`;
 const picks = (rows) => {
-  const buttons = rows.map((u) => ({ text: `👤 ${nameOf(u).slice(0, 18)}`, callback_data: `hp:user:${u.tg_id}` }));
+  const buttons = rows.map((u) => ({ text: `👤 ${cut(nameOf(u), 18)}`, callback_data: `hp:user:${u.tg_id}` }));
   return Array.from({ length: Math.ceil(buttons.length / 2) }, (_, i) => buttons.slice(i * 2, i * 2 + 2));
 };
 

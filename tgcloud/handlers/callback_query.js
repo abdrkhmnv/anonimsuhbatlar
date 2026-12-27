@@ -2,7 +2,7 @@ import { api, db } from 'sdk';
 import { eq, and } from 'sdk/db';
 import { messages } from '../schema.js';
 import { isAdmin } from '../lib/config.js';
-import { send, edit, removeMessage } from '../lib/ui.js';
+import { send, edit, removeMessage, cut } from '../lib/ui.js';
 import {
   touchUser, getUser, setPaused, resetCode, clearPending, addBlock, removeBlock, clearBlocks, isBlockedBy,
 } from '../lib/users.js';
@@ -74,18 +74,24 @@ export default async function handler(query) {
         return showUser(chatId, id, messageId);
       }
       await answer(sub === 'file' || sub === 'pays' ? '📄 Fayl tayyorlanmoqda...' : undefined);
-      if (sub === 'stats') return showStats(chatId, messageId);
-      if (sub === 'users') return showUsers(chatId, id, messageId);
-      if (sub === 'banned') return showUsers(chatId, id, messageId, true);
-      if (sub === 'user') return showUser(chatId, id, messageId);
-      if (sub === 'find') return askUser(chatId, userId);
-      if (sub === 'log') return showLog(chatId, id, messageId);
-      if (sub === 'alerts') return showAlerts(chatId, id, messageId);
-      if (sub === 'file') return sendFile(chatId);
-      if (sub === 'buyers') return showBuyers(chatId, id, messageId);
-      if (sub === 'blocked') return showBlockers(chatId, id, messageId);
-      if (sub === 'pays') return sendPaymentsFile(chatId);
-      return showReport(chatId, messageId);
+      // Xato jim qolmasin: panel faqat egasiga ko'rinadi, sababi unga yoziladi
+      try {
+        if (sub === 'stats') return await showStats(chatId, messageId);
+        if (sub === 'users') return await showUsers(chatId, id, messageId);
+        if (sub === 'banned') return await showUsers(chatId, id, messageId, true);
+        if (sub === 'user') return await showUser(chatId, id, messageId);
+        if (sub === 'find') return await askUser(chatId, userId);
+        if (sub === 'log') return await showLog(chatId, id, messageId);
+        if (sub === 'alerts') return await showAlerts(chatId, id, messageId);
+        if (sub === 'file') return await sendFile(chatId);
+        if (sub === 'buyers') return await showBuyers(chatId, id, messageId);
+        if (sub === 'blocked') return await showBlockers(chatId, id, messageId);
+        if (sub === 'pays') return await sendPaymentsFile(chatId);
+        return await showReport(chatId, messageId);
+      } catch (e) {
+        console.error('panel', data, e?.description || e?.message || e);
+        return send(chatId, `⚠️ Bo‘lim ochilmadi.\nSabab: ${cut(e?.description || e?.message || e, 300)}`);
+      }
     }
 
     // ---------------- ADMIN ----------------
