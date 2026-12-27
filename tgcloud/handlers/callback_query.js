@@ -26,7 +26,7 @@ import {
 } from '../lib/admin.js';
 import { logAdmin } from '../lib/audit.js';
 import {
-  isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile,
+  isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile, showBuyers, sendPaymentsFile,
 } from '../lib/report.js';
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
@@ -73,7 +73,7 @@ export default async function handler(query) {
         await answer(done ? '✅ Bajarildi' : '⚠️ Bajarib bo‘lmadi', true);
         return showUser(chatId, id, messageId);
       }
-      await answer(sub === 'file' ? '📄 Fayl tayyorlanmoqda...' : undefined);
+      await answer(sub === 'file' || sub === 'pays' ? '📄 Fayl tayyorlanmoqda...' : undefined);
       if (sub === 'stats') return showStats(chatId, messageId);
       if (sub === 'users') return showUsers(chatId, id, messageId);
       if (sub === 'banned') return showUsers(chatId, id, messageId, true);
@@ -82,6 +82,8 @@ export default async function handler(query) {
       if (sub === 'log') return showLog(chatId, id, messageId);
       if (sub === 'alerts') return showAlerts(chatId, id, messageId);
       if (sub === 'file') return sendFile(chatId);
+      if (sub === 'buyers') return showBuyers(chatId, id, messageId);
+      if (sub === 'pays') return sendPaymentsFile(chatId);
       return showReport(chatId, messageId);
     }
 

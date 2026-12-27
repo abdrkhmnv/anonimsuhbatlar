@@ -6,6 +6,7 @@ import { ADMIN_IDS, TZ_OFFSET_SEC } from './config.js';
 import { send, edit, fmt, fmtDate, nowSec, toSec } from './ui.js';
 import { clearPending } from './users.js';
 import { setSession } from './admin.js';
+import { PLANS, LIFETIME } from './plans.js';
 import { logAdmin } from './audit.js';
 
 export const OWNER_ID = ADMIN_IDS[0];
@@ -15,6 +16,10 @@ const DAY = 86400;
 const SPAM_GAP = 600; // bir odam haqida 10 daqiqada bir marta ogohlantiriladi
 const num = (v) => Number(v) || 0;
 const TS = (col) => `(CASE WHEN ${col} > 100000000000 THEN ${col} / 1000 ELSE ${col} END)`;
+// "cheksiz", sana yoki "yo‘q"
+const premiumText = (until) => (num(until) >= LIFETIME ? 'cheksiz'
+  : num(until) > nowSec() ? `${fmtDate(until)} gacha` : num(until) ? `tugagan (${fmtDate(until)})` : 'yo‘q');
+const planName = (id) => PLANS[id]?.label || id;
 const todayStart = () => Math.floor((nowSec() + TZ_OFFSET_SEC) / DAY) * DAY - TZ_OFFSET_SEC;
 
 const HOME = [{ text: '📊 Hisobot paneli', callback_data: 'hp:home' }];
@@ -58,6 +63,7 @@ export async function showReport(chatId, messageId = null) {
       [{ text: '📊 To‘liq statistika', callback_data: 'hp:stats' }, { text: '👥 Foydalanuvchilar', callback_data: 'hp:users:1' }],
       [{ text: '🧾 O‘zgarishlar', callback_data: 'hp:log:1' }, { text: `⚠️ Ogohlantirishlar (${fmt(alerts)})`, callback_data: 'hp:alerts:1' }],
       [{ text: `⛔ Cheklanganlar (${fmt(banned)})`, callback_data: 'hp:banned:1' }, { text: '📄 Fayl qilib olish', callback_data: 'hp:file' }],
+      [{ text: '💎 Premium mijozlar', callback_data: 'hp:buyers:1' }],
       [{ text: '⬅️ Admin panel', callback_data: 'adm:home' }],
     ]);
 }
@@ -120,6 +126,21 @@ export async function showUsers(chatId, page, messageId, onlyBanned = false) {
       onlyBanned ? [] : [{ text: '🔍 Qidirish', callback_data: 'hp:find' }], HOME]);
 }
 
+// To'lov qilganlar: oxirgi xaridi yangisi birinchi
+export async function showBuyers(chatId, page, messageId) {
+  const total = num((await db.get('SELECT count(DISTINCT user_id) AS n FROM payments'))?.n);
+  const [pg, pages] = clamp(page, total, 8);
+  const rows = await db.all(`SELECT p.user_id AS tg_id, u.first_name, u.username, u.premium_until, count(*) AS n,
+      sum(CASE WHEN p.refunded = 0 THEN p.stars ELSE 0 END) AS stars, max(p.id) AS last
+    FROM payments p LEFT JOIN users u ON u.tg_id = p.user_id
+    GROUP BY p.user_id ORDER BY last DESC LIMIT 8 OFFSET ${(pg - 1) * 8}`);
+  const list = rows.map((r) => `${line(r)}\nPremium: ${premiumText(r.premium_until)}\nXaridlar: ${fmt(r.n)} ta, ${fmt(r.stars)} ⭐`).join('\n\n');
+  return paint(chatId, messageId,
+    `💎 PREMIUM MIJOZLAR: ${fmt(total)} ta\n\n${list || 'Hali hech kim sotib olmagan.'}` +
+    (pages > 1 ? `\n\n${pg}/${pages}-sahifa` : ''),
+    [...picks(rows), pager('buyers', pg, pages), [{ text: '📄 To‘lovlar fayli', callback_data: 'hp:pays' }], HOME]);
+}
+
 // Admin sessiyasi: 3 — qidiruv matni kutilmoqda
 export async function askUser(chatId, adminId) {
   await setSession(adminId, 3, null);
@@ -149,13 +170,19 @@ export async function showUser(chatId, id, messageId = null) {
   const admin = ADMIN_IDS.includes(Number(id));
   const banned = Number(u.banned) === 1;
   const status = admin ? 'admin' : banned ? '⛔ cheklangan' : Number(u.bot_blocked) === 1 ? 'botni bloklagan' : '✅ faol';
+  const pays = await db.all('SELECT id, plan, stars, paid_at, refunded, charge_id FROM payments WHERE user_id = :u ORDER BY id DESC', p);
+  const spent = pays.reduce((sum, x) => sum + (Number(x.refunded) === 1 ? 0 : num(x.stars)), 0);
+  const history = pays.slice(0, 8).map((x) => `#${x.id} · ${fmtDate(x.paid_at)}\n${planName(x.plan)}, ${x.stars} ⭐` +
+    `${Number(x.refunded) === 1 ? ' · ↩️ qaytarilgan' : ''}\nTranzaksiya: ${x.charge_id}`).join('\n\n');
   return paint(chatId, messageId,
     `👤 ${line(u)}\n\n` +
     `Holati: ${status}\n` +
     `Qo‘shilgan: ${fmtDate(toSec(u.created_at))}\n` +
     `Oxirgi faollik: ${fmtDate(toSec(u.last_active_at))}\n` +
     `Yuborgan xabarlari: ${fmt(sent)}\nOlgan xabarlari: ${fmt(got)}\nTaklif qilgan: ${fmt(invited)} kishi\n` +
-    `Premium: ${num(u.premium_until) > nowSec() ? `${fmtDate(u.premium_until)} gacha` : 'yo‘q'}`,
+    `\n💎 Premium: ${premiumText(u.premium_until)}` +
+    (pays.length ? `\nXaridlar: ${fmt(pays.length)} ta, to‘lagani ${fmt(spent)} ⭐\n\n${history}` : '\nXaridlar: yo‘q') +
+    (pays.length > 8 ? '\n\nHammasi «To‘lovlar fayli»da.' : ''),
     [
       admin ? [] : [banned
         ? { text: '🔓 Cheklovni olib tashlash', callback_data: `hp:unban:${id}` }
@@ -221,14 +248,30 @@ const cell = (v) => {
 export async function sendFile(chatId) {
   const rows = await db.all(`SELECT tg_id, username, first_name, created_at, last_active_at, bot_blocked, premium_until
     FROM users ORDER BY ${TS('created_at')}, tg_id`);
+  const premiumCell = (v) => (num(v) >= LIFETIME ? 'cheksiz' : when(v));
   const when = (v) => (toSec(v) ? fmtDate(toSec(v)) : '');
   const body = ['ID,Username,Ism,Qoshilgan,Oxirgi faollik,Botni bloklagan,Premium gacha']
     .concat(rows.map((r) => [r.tg_id, cell(r.username), cell(r.first_name), when(r.created_at), when(r.last_active_at),
-      Number(r.bot_blocked) === 1 ? 'ha' : '', num(r.premium_until) > nowSec() ? when(r.premium_until) : ''].join(',')))
+      Number(r.bot_blocked) === 1 ? 'ha' : '', num(r.premium_until) > nowSec() ? premiumCell(r.premium_until) : ''].join(',')))
     .join('\n');
   return api.sendDocument({
     chat_id: chatId,
     document: new InputFile(new TextEncoder().encode(`\uFEFF${body}`), 'foydalanuvchilar.csv', { type: 'text/csv' }),
     caption: `${fmt(rows.length)} ta foydalanuvchi.`,
+  });
+}
+
+// Nizo chiqsa dalil bo'ladigan to'liq to'lovlar ro'yxati
+export async function sendPaymentsFile(chatId) {
+  const rows = await db.all(`SELECT p.id, p.user_id, u.username, u.first_name, p.plan, p.stars, p.paid_at, p.refunded,
+    p.charge_id, u.premium_until FROM payments p LEFT JOIN users u ON u.tg_id = p.user_id ORDER BY p.id`);
+  const body = ['Xarid,ID,Username,Ism,Tarif,Stars,Sana (Toshkent),Qaytarilgan,Tranzaksiya ID,Premium holati']
+    .concat(rows.map((r) => [r.id, r.user_id, cell(r.username), cell(r.first_name), cell(planName(r.plan)), r.stars,
+      fmtDate(r.paid_at, true), Number(r.refunded) === 1 ? 'ha' : '', cell(r.charge_id), cell(premiumText(r.premium_until))].join(',')))
+    .join('\n');
+  return api.sendDocument({
+    chat_id: chatId,
+    document: new InputFile(new TextEncoder().encode(`\uFEFF${body}`), 'tolovlar.csv', { type: 'text/csv' }),
+    caption: `${fmt(rows.length)} ta to‘lov.`,
   });
 }
