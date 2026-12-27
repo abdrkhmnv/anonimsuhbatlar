@@ -2,7 +2,7 @@ import { api, db } from 'sdk';
 import { eq } from 'sdk/db';
 import * as sdk from 'sdk';
 import { broadcasts, broadcastSessions } from '../schema.js';
-import { RUN_BUDGET_MS, BATCH_SIZE, TZ_OFFSET_SEC } from './config.js';
+import { ADMIN_IDS, RUN_BUDGET_MS, BATCH_SIZE, TZ_OFFSET_SEC } from './config.js';
 import {
   send, edit, fmt, fmtDate, nowSec, sleep, isUnreachableError, toSec,
 } from './ui.js';
@@ -239,23 +239,21 @@ export async function editBanned(chatId, messageId) {
 }
 
 // Tugamagan e'lon bo'lsa, uni panelning o'zidan davom ettirish mumkin
-async function panelMarkup() {
+// Hisobot paneli tugmasi faqat bot egasiga ko'rinadi (shaxsiy chatda chat id = user id)
+async function panelMarkup(chatId) {
+  const rows = [...panelKeyboard.inline_keyboard];
+  if (Number(chatId) === ADMIN_IDS[0]) rows.splice(1, 0, [{ text: '📊 Hisobot paneli', callback_data: 'hp:home' }]);
   const last = await db.get('SELECT id, status FROM broadcasts ORDER BY id DESC LIMIT 1');
-  if (last?.status !== 'running') return panelKeyboard;
-  return {
-    inline_keyboard: [
-      [{ text: '▶️ E’lonni davom ettirish', callback_data: `bc:cont:${last.id}` }],
-      ...panelKeyboard.inline_keyboard,
-    ],
-  };
+  if (last?.status === 'running') rows.unshift([{ text: '▶️ E’lonni davom ettirish', callback_data: `bc:cont:${last.id}` }]);
+  return { inline_keyboard: rows };
 }
 
 export async function sendPanel(chatId) {
-  return send(chatId, await panelText(), { reply_markup: await panelMarkup() });
+  return send(chatId, await panelText(), { reply_markup: await panelMarkup(chatId) });
 }
 
 export async function editPanel(chatId, messageId) {
-  return edit(chatId, messageId, await panelText(), { reply_markup: await panelMarkup() });
+  return edit(chatId, messageId, await panelText(), { reply_markup: await panelMarkup(chatId) });
 }
 
 export const HELP_TEXT =

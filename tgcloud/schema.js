@@ -25,6 +25,8 @@ export const users = table('users', {
 
   banned: integer('banned').notNull().default(0), // admin shikoyat bo'yicha cheklagan
   paused: integer('paused').notNull().default(0), // yangi anonim xabar qabul qilmaydi
+  manualBan: integer('manual_ban').notNull().default(0), // hisobot panelidan qo'lda cheklangan
+  username: text('username'),
   referredBy: integer('referred_by'), // kimning havolasi orqali birinchi marta kirgan
 
   // Yangi: botni bloklaganlik holati
@@ -116,6 +118,22 @@ export const aliases = table('aliases', {
   userId: integer('user_id').notNull(),
   visits: integer('visits').notNull().default(0),
   messages: integer('messages').notNull().default(0),
+});
+
+// Admin amallari jurnali (hisobot paneli)
+export const adminLog = table('admin_log', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  adminId: integer('admin_id').notNull(),
+  action: text('action').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+// Shubhali holatlar (spam)
+export const alerts = table('alerts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  kind: text('kind').notNull(),
+  createdAt: integer('created_at').notNull(),
 });
 
 // Admin e'lon tayyorlayotgan holat
