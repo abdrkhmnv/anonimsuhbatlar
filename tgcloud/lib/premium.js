@@ -265,7 +265,10 @@ export async function paySupport(message, text) {
       `🧾 TO‘LOV MUROJAATI\n${message.from.first_name || ''} (ID ${message.from.id})\n` +
       (last ? `Oxirgi xarid: ${PLANS[last.plan]?.label}, ${last.stars} ⭐, ${fmtDate(last.paid_at)}${last.refunded ? ' (qaytarilgan)' : ''}`
         : 'Xarid topilmadi') +
-      `\n\n${text.slice(0, 3000)}\n\nJavob berish uchun shu xabarni surib yozing.`);
+      `\n\n${text.slice(0, 3000)}\n\nJavob berish uchun shu xabarni surib yozing.`,
+      adminId === ADMIN_IDS[0]
+        ? { reply_markup: { inline_keyboard: [[{ text: '👤 To‘lov tarixini ko‘rish', callback_data: `hp:user:${message.from.id}` }]] } }
+        : {});
     await db.insert(links).values({ key: `sup:${adminId}:${card.message_id}`, msgId: message.from.id })
       .onConflictDoNothing({ target: links.key }).run();
   }
