@@ -6,7 +6,7 @@ import { ADMIN_IDS, RUN_BUDGET_MS, BATCH_SIZE, TZ_OFFSET_SEC } from './config.js
 import {
   send, edit, fmt, fmtDate, nowSec, sleep, isUnreachableError, toSec,
 } from './ui.js';
-import { setBotBlocked } from './users.js';
+import { setBotBlocked, syncOldUsers, fillName } from './users.js';
 import { listChannels } from './subscription.js';
 import { bannedList } from './moderation.js';
 
@@ -31,6 +31,7 @@ const num = (v) => Number(v) || 0;
 // ================= STATISTIKA =================
 
 export async function collectStats() {
+  await syncOldUsers();
   const p = dayBounds();
 
   const u = await db.get(`
@@ -321,6 +322,7 @@ export async function runCheck(chatId, messageId, startCursor, alive0, dead0) {
       } else if (isUnreachableError(r.reason)) {
         dead++;
         await setBotBlocked(id, true, null);
+        await fillName(id);
       } else {
         alive++; // boshqa xatolik (masalan, 429) — bloklagan deb hisoblamaymiz
       }
@@ -337,15 +339,22 @@ export async function runCheck(chatId, messageId, startCursor, alive0, dead0) {
       `👥 Tekshirildi: ${fmt(done)}\n` +
       `🟢 Botdan foydalanmoqda: ${fmt(alive)}\n` +
       `⛔ Botni bloklagan / o‘chirilgan: ${fmt(dead)}`,
-      { reply_markup: backKeyboard });
+      {
+        reply_markup: {
+          inline_keyboard: [
+            ...(Number(chatId) === ADMIN_IDS[0] ? [[{ text: '🚫 Kim bloklaganini ko‘rish', callback_data: 'hp:blocked:1' }]] : []),
+            ...backKeyboard.inline_keyboard,
+          ],
+        },
+      });
   }
 
-  return edit(chatId, messageId,
+  const shown = await edit(chatId, messageId,
     '🔍 TEKSHIRUV DAVOM ETMOQDA\n\n' +
     `Tekshirildi: ${fmt(done)} / ${fmt(total)}\n` +
     `🟢 Faol: ${fmt(alive)}\n` +
     `⛔ Bloklagan: ${fmt(dead)}\n\n` +
-    'Davom ettirish uchun tugmani bosing.',
+    'O‘zi davom etadi. To‘xtab qolsa, “Davom ettirish”ni bosing.',
     {
       reply_markup: {
         inline_keyboard: [
@@ -354,6 +363,12 @@ export async function runCheck(chatId, messageId, startCursor, alive0, dead0) {
         ],
       },
     });
+  try {
+    await sdk.tasks.enqueue('check', { chatId, messageId, cursor, alive, dead });
+  } catch (e) {
+    console.error('check enqueue', e?.description || e?.message || e);
+  }
+  return shown;
 }
 
 // ================= OMMAVIY E'LON =================

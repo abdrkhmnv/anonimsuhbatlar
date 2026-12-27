@@ -26,7 +26,7 @@ import {
 } from '../lib/admin.js';
 import { logAdmin } from '../lib/audit.js';
 import {
-  isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile, showBuyers, sendPaymentsFile,
+  isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile, showBuyers, showBlockers, sendPaymentsFile,
 } from '../lib/report.js';
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
@@ -83,6 +83,7 @@ export default async function handler(query) {
       if (sub === 'alerts') return showAlerts(chatId, id, messageId);
       if (sub === 'file') return sendFile(chatId);
       if (sub === 'buyers') return showBuyers(chatId, id, messageId);
+      if (sub === 'blocked') return showBlockers(chatId, id, messageId);
       if (sub === 'pays') return sendPaymentsFile(chatId);
       return showReport(chatId, messageId);
     }

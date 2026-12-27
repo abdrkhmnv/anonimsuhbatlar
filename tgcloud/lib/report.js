@@ -4,7 +4,7 @@
 import { api, db, InputFile } from 'sdk';
 import { ADMIN_IDS, TZ_OFFSET_SEC } from './config.js';
 import { send, edit, fmt, fmtDate, nowSec, toSec } from './ui.js';
-import { clearPending } from './users.js';
+import { clearPending, syncOldUsers } from './users.js';
 import { setSession } from './admin.js';
 import { PLANS, LIFETIME } from './plans.js';
 import { logAdmin } from './audit.js';
@@ -44,6 +44,7 @@ const picks = (rows) => {
 };
 
 export async function showReport(chatId, messageId = null) {
+  await syncOldUsers();
   const today = todayStart();
   const users = await count('users');
   const fresh = await count(`users WHERE ${TS('created_at')} >= :t`, { ':t': today });
@@ -52,9 +53,11 @@ export async function showReport(chatId, messageId = null) {
   const actions = await count('admin_log WHERE created_at >= :t', { ':t': today });
   const alerts = await count('alerts WHERE created_at >= :w', { ':w': nowSec() - 7 * DAY });
   const banned = await count('users WHERE banned = 1 AND manual_ban = 1');
+  const gone = await count('users WHERE bot_blocked = 1');
   return paint(chatId, messageId,
     '📊 HISOBOT PANELI\nFaqat sizga ko‘rinadi.\n\n' +
     `👥 Foydalanuvchilar: ${fmt(users)} (bugun +${fmt(fresh)})\n` +
+    `🚫 Botni bloklagan: ${fmt(gone)}\n` +
     `💬 Bugungi xabarlar: ${fmt(messages)}\n` +
     `💎 Faol Premium: ${fmt(premium)}\n` +
     `🧾 Bugungi admin amallari: ${fmt(actions)}\n` +
@@ -63,12 +66,14 @@ export async function showReport(chatId, messageId = null) {
       [{ text: '📊 To‘liq statistika', callback_data: 'hp:stats' }, { text: '👥 Foydalanuvchilar', callback_data: 'hp:users:1' }],
       [{ text: '🧾 O‘zgarishlar', callback_data: 'hp:log:1' }, { text: `⚠️ Ogohlantirishlar (${fmt(alerts)})`, callback_data: 'hp:alerts:1' }],
       [{ text: `⛔ Cheklanganlar (${fmt(banned)})`, callback_data: 'hp:banned:1' }, { text: '📄 Fayl qilib olish', callback_data: 'hp:file' }],
+      [{ text: `🚫 Botni bloklaganlar (${fmt(gone)})`, callback_data: 'hp:blocked:1' }],
       [{ text: '💎 Premium mijozlar', callback_data: 'hp:buyers:1' }],
       [{ text: '⬅️ Admin panel', callback_data: 'adm:home' }],
     ]);
 }
 
 export async function showStats(chatId, messageId) {
+  await syncOldUsers();
   const now = nowSec();
   const today = todayStart();
   const p = { ':t': today, ':w': now - 7 * DAY, ':m': now - 30 * DAY };
@@ -124,6 +129,20 @@ export async function showUsers(chatId, page, messageId, onlyBanned = false) {
     (pages > 1 ? `\n\n${pg}/${pages}-sahifa` : ''),
     [...picks(rows), pager(onlyBanned ? 'banned' : 'users', pg, pages),
       onlyBanned ? [] : [{ text: '🔍 Qidirish', callback_data: 'hp:find' }], HOME]);
+}
+
+// Botni bloklaganlar: sanasi ma'lumlari birinchi, yangisi tepada
+export async function showBlockers(chatId, page, messageId) {
+  const total = await count('users WHERE bot_blocked = 1');
+  const [pg, pages] = clamp(page, total, 10);
+  const rows = await db.all(`SELECT tg_id, first_name, username, blocked_bot_at FROM users WHERE bot_blocked = 1
+    ORDER BY blocked_bot_at IS NULL, ${TS('blocked_bot_at')} DESC, tg_id LIMIT 10 OFFSET ${(pg - 1) * 10}`);
+  const list = rows.map((r) => `${line(r)}\nBloklagan: ${toSec(r.blocked_bot_at) ? fmtDate(toSec(r.blocked_bot_at)) : 'sana noma’lum'}`).join('\n\n');
+  return paint(chatId, messageId,
+    `🚫 BOTNI BLOKLAGANLAR: ${fmt(total)} ta\n\n${list || 'Hozircha aniqlanmagan.'}\n\n` +
+    'Eskilarini aniqlash uchun «Hozir tekshirish»ni bosing. Tekshiruvda topilganlarning sanasi noma’lum bo‘ladi.' +
+    (pages > 1 ? `\n\n${pg}/${pages}-sahifa` : ''),
+    [...picks(rows), pager('blocked', pg, pages), [{ text: '🔍 Hozir tekshirish', callback_data: 'adm:chk:0:0:0' }], HOME]);
 }
 
 // To'lov qilganlar: oxirgi xaridi yangisi birinchi
@@ -246,13 +265,14 @@ const cell = (v) => {
 };
 
 export async function sendFile(chatId) {
-  const rows = await db.all(`SELECT tg_id, username, first_name, created_at, last_active_at, bot_blocked, premium_until
+  await syncOldUsers();
+  const rows = await db.all(`SELECT tg_id, username, first_name, created_at, last_active_at, bot_blocked, blocked_bot_at, premium_until
     FROM users ORDER BY ${TS('created_at')}, tg_id`);
   const premiumCell = (v) => (num(v) >= LIFETIME ? 'cheksiz' : when(v));
   const when = (v) => (toSec(v) ? fmtDate(toSec(v)) : '');
   const body = ['ID,Username,Ism,Qoshilgan,Oxirgi faollik,Botni bloklagan,Premium gacha']
     .concat(rows.map((r) => [r.tg_id, cell(r.username), cell(r.first_name), when(r.created_at), when(r.last_active_at),
-      Number(r.bot_blocked) === 1 ? 'ha' : '', num(r.premium_until) > nowSec() ? premiumCell(r.premium_until) : ''].join(',')))
+      Number(r.bot_blocked) === 1 ? `ha ${when(r.blocked_bot_at)}`.trim() : '', num(r.premium_until) > nowSec() ? premiumCell(r.premium_until) : ''].join(',')))
     .join('\n');
   return api.sendDocument({
     chat_id: chatId,
