@@ -238,12 +238,24 @@ export async function editBanned(chatId, messageId) {
     });
 }
 
+// Tugamagan e'lon bo'lsa, uni panelning o'zidan davom ettirish mumkin
+async function panelMarkup() {
+  const last = await db.get('SELECT id, status FROM broadcasts ORDER BY id DESC LIMIT 1');
+  if (last?.status !== 'running') return panelKeyboard;
+  return {
+    inline_keyboard: [
+      [{ text: '▶️ E’lonni davom ettirish', callback_data: `bc:cont:${last.id}` }],
+      ...panelKeyboard.inline_keyboard,
+    ],
+  };
+}
+
 export async function sendPanel(chatId) {
-  return send(chatId, await panelText(), { reply_markup: panelKeyboard });
+  return send(chatId, await panelText(), { reply_markup: await panelMarkup() });
 }
 
 export async function editPanel(chatId, messageId) {
-  return edit(chatId, messageId, await panelText(), { reply_markup: panelKeyboard });
+  return edit(chatId, messageId, await panelText(), { reply_markup: await panelMarkup() });
 }
 
 export const HELP_TEXT =
