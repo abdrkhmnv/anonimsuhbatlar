@@ -50,6 +50,18 @@ const sticker = (i) => ({
   emoji_list: [EMOJI[i][0]],
 });
 
+// Telegram to‘plam ro‘yxatini kechroq yangilashi mumkin: o‘zimiz sanagan son ham hisobga olinadi
+async function uploaded() {
+  const row = await db.select().from(settings).where(eq(settings.key, 'brand_count')).get();
+  return Number(row?.value || 0);
+}
+
+async function setUploaded(n) {
+  const value = String(n);
+  await db.insert(settings).values({ key: 'brand_count', value })
+    .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
+
 async function saveEmoji(name) {
   const stickers = (await findSet(name))?.stickers || [];
   if (stickers.length < EMOJI.length || stickers.some((s) => !s.custom_emoji_id)) {
@@ -68,7 +80,7 @@ async function uploadEmoji() {
   try {
     const name = await setName();
     const set = await findSet(name);
-    count = set?.stickers?.length || 0;
+    count = set ? Math.max(set.stickers?.length || 0, await uploaded()) : 0;
     if (!set) {
       await api.createNewStickerSet({
         user_id: ADMIN_IDS[0],
@@ -80,11 +92,13 @@ async function uploadEmoji() {
       });
       count = 1;
       added = 1;
+      await setUploaded(count);
     }
     while (count < EMOJI.length) {
       await api.addStickerToSet({ user_id: ADMIN_IDS[0], name, sticker: sticker(count) });
       count++;
       added++;
+      await setUploaded(count);
     }
     await saveEmoji(name);
     return { done: true, count, added };
@@ -177,7 +191,10 @@ export async function brandStep({ chatId, step }) {
   if (!result.done) {
     const wait = result.error?.parameters?.retry_after;
     const again = wait || (result.added > 0 && tooManyFiles(result.error));
-    if (again && await enqueue({ chatId, step: 'emoji' }, wait || 0)) return;
+    if (again && await enqueue({ chatId, step: 'emoji' }, wait || 0)) {
+      if (wait) await report(`⏳ ${result.count}/${EMOJI.length} yuklandi. Telegram tezlikni chekladi, taxminan ${Math.ceil(wait / 60)} daqiqadan keyin o‘zi davom etadi.`);
+      return;
+    }
     console.error('brand emoji', result.count, reason(result.error));
   }
   await setLock(0);
