@@ -18,6 +18,8 @@ import {
   editLinks, deleteLink, setInput, editSales, confirmRefund, refund,
 } from '../lib/premium.js';
 import { isPremium } from '../lib/plans.js';
+import { tg } from '../lib/emoji.js';
+import { editBrand, installBrand, disableEmoji } from '../lib/brand.js';
 import {
   editPanel, editHelp, runCheck, setSession, getSession, createBroadcast,
   runBroadcast, stopBroadcast, progressText, editChannels, editBanned,
@@ -106,6 +108,20 @@ export default async function handler(query) {
         await removeChannel(Number(args[0]));
         await answer('🗑 Olib tashlandi');
         return editChannels(chatId, messageId);
+      }
+      if (action === 'brand') {
+        await answer();
+        return editBrand(chatId, messageId);
+      }
+      if (action === 'brset') {
+        await answer('⏳ O‘rnatilyapti…');
+        const note = await installBrand();
+        return editBrand(chatId, messageId, note);
+      }
+      if (action === 'broff') {
+        await disableEmoji();
+        await answer('↩️ Oddiy emojilar qaytarildi.', true);
+        return editBrand(chatId, messageId);
       }
       if (action === 'prem') {
         await answer();
@@ -313,7 +329,7 @@ export default async function handler(query) {
       if (user?.pendingPromptMessageId === messageId) await clearPending(userId);
       await answer('✅ Suhbat yakunlandi');
       try {
-        await api.editMessageReplyMarkup({
+        await tg('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: messageId,
           reply_markup: sentKeyboard(Number(sub), false),
@@ -335,7 +351,7 @@ export default async function handler(query) {
         await answer('🔓 Blokdan chiqarildi.', true);
       }
       try {
-        await api.editMessageReplyMarkup({
+        await tg('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: messageId,
           reply_markup: deliveredKeyboard(msg.id, cmd === 'b'),

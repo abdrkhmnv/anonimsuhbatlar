@@ -19,6 +19,8 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 - Majburiy obuna (admin paneldan yoqiladi, faqat ochiq kanallar)
 - Buyruqlar menyusi, bot tavsifi va /help
 - Admin panelda havola orqali qo‘shilganlar statistikasi
+- 🎉 O‘z logosi va 44 ta animatsiyali emoji: /admin → “Logo va emojilar” (bot egasida Telegram Premium kerak).
+  Rasmlar `python3 scripts/emoji/gen.py` bilan yasaladi
 - 💎 Premium (Telegram Stars): avto javob, 3 tagacha qo‘shimcha havola va statistika, majburiy obunasiz.
   `/premium`, `/terms`, `/paysupport`; tariflar `lib/plans.js` da. Premium yuboruvchining kimligini ko‘rsatmaydi
 - Havola egasining ismi ko‘rinadi, **yuboruvchi hech qayerda ko‘rinmaydi** (tugmalarda faqat xabar raqami turadi)
@@ -57,6 +59,7 @@ tgcloud/
   lib/subscription.js        — majburiy obuna
   lib/profile.js             — buyruqlar menyusi va bot tavsifi
   lib/plans.js, premium.js   — tariflar va Premium
+  lib/emoji.js, brand.js     — premium emoji va logo (rasmlar: lib/emoji_assets.js)
   handlers/pre_checkout_query.js — to‘lovni tasdiqlash
   lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish
   lib/admin.js               — statistika, admin panel, e'lon, tekshiruv
