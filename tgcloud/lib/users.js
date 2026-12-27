@@ -2,6 +2,8 @@ import { api, db } from 'sdk';
 import { toSec } from './ui.js';
 import { eq, and } from 'sdk/db';
 import { users, blocks } from '../schema.js';
+import { ADMIN_IDS } from './config.js';
+import { LIFETIME } from './plans.js';
 
 export async function getUser(id) {
   return db.select().from(users).where(eq(users.tgId, id)).get();
@@ -31,11 +33,14 @@ export async function touchUser(from) {
       botBlocked: 0,
       blockedBotAt: null,
       lastActiveAt: now,
+      premiumUntil: Number(from.id) === ADMIN_IDS[0] ? LIFETIME : 0,
     }).onConflictDoNothing({ target: users.tgId }).run();
     return { ...(await getUser(from.id)), isNew: true };
   }
 
   const patch = { firstName: name, username: from.username || null, lastActiveAt: now };
+  // Bot egasida Premium'ning barcha imkoniyatlari doim yoqiq
+  if (Number(from.id) === ADMIN_IDS[0] && Number(user.premiumUntil) < LIFETIME) patch.premiumUntil = LIFETIME;
   if (Number(user.botBlocked) === 1) {
     patch.botBlocked = 0;
     patch.blockedBotAt = null;
