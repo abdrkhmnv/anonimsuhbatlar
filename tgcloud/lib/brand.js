@@ -1,4 +1,5 @@
 // Botning o'z logosi va animatsiyali emoji to'plami — admin panelidan bitta tugma bilan o'rnatiladi.
+import * as sdk from 'sdk';
 import { api, db, InputFile } from 'sdk';
 import { eq } from 'sdk/db';
 import { settings } from '../schema.js';
@@ -8,6 +9,8 @@ import { loadEmoji } from './emoji.js';
 import { edit, botUsername } from './ui.js';
 
 const TITLE = 'Anonim Suhbatlar';
+const TASK = 'installBrand';
+const LOCK_SECONDS = 90;
 const setName = async () => `anonim_minimal_by_${await botUsername()}`;
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -38,25 +41,17 @@ async function findSet(name) {
   }
 }
 
-async function installEmoji() {
-  const name = await setName();
-  let set = await findSet(name);
-  if (!set) {
-    await api.createNewStickerSet({
-      user_id: ADMIN_IDS[0],
-      name,
-      title: TITLE,
-      sticker_type: 'custom_emoji',
-      needs_repainting: true, // Telegram emojini matn rangiga bo'yaydi
-      stickers: EMOJI.map(([emoji, data], i) => ({
-        sticker: new InputFile(decode(data), `e${i}.tgs`, { type: 'application/x-tgsticker' }),
-        format: 'animated',
-        emoji_list: [emoji],
-      })),
-    });
-    set = await findSet(name);
-  }
-  const stickers = set?.stickers || [];
+// Serverless bir ishga tushishda cheklangan sonda fayl yuklaydi ("Upload: too many files"),
+// shuning uchun to'plam bitta emojidan boshlanadi va qolganlari bittalab qo'shiladi.
+const tooManyFiles = (e) => /too many files/i.test(e?.description || e?.message || '');
+const sticker = (i) => ({
+  sticker: new InputFile(decode(EMOJI[i][1]), `e${i}.tgs`, { type: 'application/x-tgsticker' }),
+  format: 'animated',
+  emoji_list: [EMOJI[i][0]],
+});
+
+async function saveEmoji(name) {
+  const stickers = (await findSet(name))?.stickers || [];
   if (stickers.length < EMOJI.length || stickers.some((s) => !s.custom_emoji_id)) {
     throw new Error('to‘plam to‘liq emas');
   }
@@ -64,6 +59,38 @@ async function installEmoji() {
   await db.insert(settings).values({ key: 'emoji', value })
     .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
   await loadEmoji(true);
+}
+
+// Sig'ganicha yuklaydi. { done, count, added, error } qaytaradi.
+async function uploadEmoji() {
+  let count = 0;
+  let added = 0;
+  try {
+    const name = await setName();
+    const set = await findSet(name);
+    count = set?.stickers?.length || 0;
+    if (!set) {
+      await api.createNewStickerSet({
+        user_id: ADMIN_IDS[0],
+        name,
+        title: TITLE,
+        sticker_type: 'custom_emoji',
+        needs_repainting: true, // Telegram emojini matn rangiga bo'yaydi
+        stickers: [sticker(0)],
+      });
+      count = 1;
+      added = 1;
+    }
+    while (count < EMOJI.length) {
+      await api.addStickerToSet({ user_id: ADMIN_IDS[0], name, sticker: sticker(count) });
+      count++;
+      added++;
+    }
+    await saveEmoji(name);
+    return { done: true, count, added };
+  } catch (error) {
+    return { done: false, count, added, error };
+  }
 }
 
 async function installLogo() {
@@ -91,20 +118,82 @@ export async function editBrand(chatId, messageId, note = '') {
     { reply_markup: { inline_keyboard: rows } });
 }
 
-// Har biri alohida: logo o'xshamasa ham emojilar qo'yiladi va aksincha
-export async function installBrand() {
-  const result = [];
-  for (const [label, run] of [['Emojilar', installEmoji], ['Logo', installLogo]]) {
-    try {
-      await run();
-      result.push(`✅ ${label} o‘rnatildi.`);
-    } catch (e) {
-      const wait = e?.parameters?.retry_after;
-      console.error('brand', label, e?.description || e?.message || e);
-      result.push(`⚠️ ${label}: ${wait ? `${wait} soniyadan keyin qayta bosing.` : e?.description || e?.message || 'xatolik'}`);
-    }
+const reason = (e) => e?.description || e?.message || 'xatolik';
+const now = () => Math.floor(Date.now() / 1000);
+
+async function setLock(until) {
+  const value = String(until);
+  await db.insert(settings).values({ key: 'brand_lock', value })
+    .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
+}
+
+async function locked() {
+  const row = await db.select().from(settings).where(eq(settings.key, 'brand_lock')).get();
+  return Number(row?.value || 0) > now();
+}
+
+// Fon vazifasini navbatga qo'yadi; platforma rad etsa false
+async function enqueue(input, delay = 0) {
+  try {
+    await setLock(now() + delay + LOCK_SECONDS);
+    await sdk.tasks.enqueue(TASK, input, delay ? { delay } : {});
+    return true;
+  } catch (e) {
+    console.error('brand enqueue', reason(e));
+    await setLock(0);
+    return false;
   }
-  return result.join('\n');
+}
+
+async function logoLine() {
+  try {
+    await installLogo();
+    return '✅ Logo o‘rnatildi.';
+  } catch (e) {
+    console.error('brand logo', reason(e));
+    return `⚠️ Logo: ${reason(e)}`;
+  }
+}
+
+function emojiLine({ done, count, error }) {
+  if (done) return `✅ ${count} ta emoji o‘rnatildi.`;
+  const wait = error?.parameters?.retry_after;
+  const why = tooManyFiles(error) ? 'tugmani yana bosing, davom etadi.'
+    : wait ? `${wait} soniyadan keyin qayta bosing.` : reason(error);
+  return `⚠️ Emojilar: ${count}/${EMOJI.length} yuklandi — ${why}`;
+}
+
+// Fon vazifasining bitta qadami: avval logo, keyin emojilar bo'lak-bo'lak
+export async function brandStep({ chatId, step }) {
+  const report = (text) => api.sendMessage({ chat_id: chatId, text });
+  if (step === 'logo') {
+    await report(await logoLine());
+    if (!(await enqueue({ chatId, step: 'emoji' }))) {
+      await report('⚠️ Emojilar: fon vazifasi ishlamadi, admin paneldan tugmani yana bosing.');
+    }
+    return;
+  }
+  const result = await uploadEmoji();
+  if (!result.done) {
+    const wait = result.error?.parameters?.retry_after;
+    const again = wait || (result.added > 0 && tooManyFiles(result.error));
+    if (again && await enqueue({ chatId, step: 'emoji' }, wait || 0)) return;
+    console.error('brand emoji', result.count, reason(result.error));
+  }
+  await setLock(0);
+  await report(emojiLine(result));
+}
+
+// Admin tugmasi: odatda fonda ishlaydi, fon vazifasi bo'lmasa shu yerning o'zida
+export async function installBrand(chatId) {
+  if (await locked()) return '⏳ Yuklanmoqda, tugagach xabar keladi.';
+  if (await enqueue({ chatId, step: 'logo' })) {
+    return '⏳ O‘rnatish boshlandi. Tayyor bo‘lgach xabar keladi.';
+  }
+  const result = await uploadEmoji();
+  // Fayl limiti shu yerda tugagan bo'lsa, logo keyingi bosishda qo'yiladi
+  if (!result.done) return emojiLine(result);
+  return `${emojiLine(result)}\n${await logoLine()}`;
 }
 
 export async function disableEmoji() {

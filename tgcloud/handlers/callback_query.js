@@ -115,7 +115,7 @@ export default async function handler(query) {
       }
       if (action === 'brset') {
         await answer('⏳ O‘rnatilyapti…');
-        const note = await installBrand();
+        const note = await installBrand(chatId);
         return editBrand(chatId, messageId, note);
       }
       if (action === 'broff') {
