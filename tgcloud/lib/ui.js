@@ -4,28 +4,33 @@ import { customEmojiEntities, loadEmoji, tg } from './emoji.js';
 
 export { customEmojiEntities };
 
+// Berilgan havolalar ustiga premium emoji qo'yilmaydi (Telegram bunday ichma-ichlikni rad etadi)
+function withEmoji(text, links = []) {
+  const overlaps = (e) => links.some((l) => e.offset < l.offset + l.length && l.offset < e.offset + e.length);
+  const entities = [...links, ...customEmojiEntities(text).filter((e) => !overlaps(e))];
+  return entities.length ? { entities } : {};
+}
+
 export async function send(chatId, text, extra = {}) {
   await loadEmoji();
-  const entities = customEmojiEntities(text);
   return tg('sendMessage', {
     chat_id: chatId,
     text,
     ...extra,
-    ...(entities.length ? { entities } : {}),
+    ...withEmoji(text, extra.entities),
   });
 }
 
 // Xabarni tahrirlash; "message is not modified" xatosini yutib yuboradi.
 export async function edit(chatId, messageId, text, extra = {}) {
   await loadEmoji();
-  const entities = customEmojiEntities(text);
   try {
     return await tg('editMessageText', {
       chat_id: chatId,
       message_id: messageId,
       text,
       ...extra,
-      ...(entities.length ? { entities } : {}),
+      ...withEmoji(text, extra.entities),
     });
   } catch (e) {
     if (String(e?.description || '').includes('message is not modified')) return null;

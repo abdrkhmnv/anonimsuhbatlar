@@ -4,7 +4,7 @@
 import { api, db, InputFile } from 'sdk';
 import { ADMIN_IDS, TZ_OFFSET_SEC } from './config.js';
 import { send, edit, fmt, fmtDate, nowSec, toSec, cut } from './ui.js';
-import { clearPending, syncOldUsers } from './users.js';
+import { clearPending, syncOldUsers, fillName } from './users.js';
 import { setSession } from './admin.js';
 import { PLANS, LIFETIME } from './plans.js';
 import { logAdmin } from './audit.js';
@@ -23,8 +23,13 @@ const planName = (id) => PLANS[id]?.label || id;
 const todayStart = () => Math.floor((nowSec() + TZ_OFFSET_SEC) / DAY) * DAY - TZ_OFFSET_SEC;
 
 const HOME = [{ text: '📊 Hisobot paneli', callback_data: 'hp:home' }];
-const paint = (chatId, messageId, text, rows) => {
-  const extra = { reply_markup: { inline_keyboard: rows.filter((r) => r.length) } };
+const paint = (chatId, messageId, marked, rows) => {
+  const { text, entities } = linkify(marked);
+  const extra = {
+    reply_markup: { inline_keyboard: rows.filter((r) => r.length) },
+    link_preview_options: { is_disabled: true },
+    ...(entities.length ? { entities } : {}),
+  };
   return messageId ? edit(chatId, messageId, text, extra) : send(chatId, text, extra);
 };
 const clamp = (page, total, size) => {
@@ -36,8 +41,25 @@ const pager = (act, page, pages) => [
   ...(page < pages ? [{ text: '👉 Keyingi', callback_data: `hp:${act}:${page + 1}` }] : []),
 ];
 const count = async (sql, p) => num((await db.get(`SELECT count(*) AS n FROM ${sql}`, p))?.n);
-const nameOf = (u) => cut(u?.first_name || 'Ismsiz', 30);
-const line = (u) => `${nameOf(u)}${u.username ? ` @${u.username}` : ''}\nID: ${u.tg_id}`;
+const nameOf = (u) => cut(String(u?.first_name || '').replace(/[\u0000-\u001F]/g, '') || 'Ismsiz', 30);
+// Ism bosilsa profil ochiladi: link() belgilab qo'yadi, paint() belgilarni havolaga aylantiradi
+const profileUrl = (u) => (u.username ? `https://t.me/${u.username}` : `tg://user?id=${u.tg_id}`);
+const link = (u) => `\u0001${profileUrl(u)}\u0002${nameOf(u)}\u0003`;
+function linkify(marked) {
+  const entities = [];
+  let text = '';
+  let last = 0;
+  for (const m of marked.matchAll(/\u0001([^\u0002]*)\u0002([^\u0003]*)\u0003/g)) {
+    text += marked.slice(last, m.index);
+    entities.push({ type: 'text_link', offset: text.length, length: m[2].length, url: m[1] });
+    text += m[2];
+    last = m.index + m[0].length;
+  }
+  return { text: text + marked.slice(last), entities };
+}
+// Username'i saqlanmaganlarniki Telegram'dan olinadi — u bilan havola ishonchliroq
+const withNames = (rows) => Promise.all(rows.map(async (r) => (r.username ? r : { ...r, ...(await fillName(r.tg_id)) })));
+const line = (u) => `${link(u)}${u.username ? ` @${u.username}` : ''}\nID: ${u.tg_id}`;
 const picks = (rows) => {
   const buttons = rows.map((u) => ({ text: `👤 ${cut(nameOf(u), 18)}`, callback_data: `hp:user:${u.tg_id}` }));
   return Array.from({ length: Math.ceil(buttons.length / 2) }, (_, i) => buttons.slice(i * 2, i * 2 + 2));
@@ -100,7 +122,7 @@ export async function showStats(chatId, messageId) {
     const of = (rows) => fmt(rows.find((r) => Number(r.d) === d)?.n);
     return `${fmtDate(d * DAY - TZ_OFFSET_SEC).slice(0, 5)}: +${of(newUsers)} odam, ${of(sent)} xabar`;
   });
-  const top = await db.all(`SELECT r.first_name, count(*) AS n FROM users u JOIN users r ON r.tg_id = u.referred_by
+  const top = await db.all(`SELECT r.tg_id, r.first_name, r.username, count(*) AS n FROM users u JOIN users r ON r.tg_id = u.referred_by
     GROUP BY u.referred_by ORDER BY n DESC LIMIT 5`);
 
   return paint(chatId, messageId,
@@ -111,7 +133,7 @@ export async function showStats(chatId, messageId) {
     `💬 XABARLAR\nJami: ${fmt(m.total)}\nBugun / 7 kun / 30 kun: ${fmt(m.d1)} / ${fmt(m.d7)} / ${fmt(m.d30)}\n\n` +
     `💎 PREMIUM\nFaol: ${fmt(u.premium)}\nXaridlar: ${fmt(pay.n)} ta, ${fmt(pay.stars)} ⭐\nQaytarilgan: ${fmt(pay.back)} ta, ${fmt(pay.back_stars)} ⭐\n\n` +
     `📨 KUNMA-KUN\n${days.join('\n')}` +
-    (top.length ? `\n\n🔗 ENG KO‘P TAKLIF QILGAN\n${top.map((r, i) => `${i + 1}. ${nameOf(r)}: ${fmt(r.n)}`).join('\n')}` : '') +
+    (top.length ? `\n\n🔗 ENG KO‘P TAKLIF QILGAN\n${top.map((r, i) => `${i + 1}. ${link(r)}: ${fmt(r.n)}`).join('\n')}` : '') +
     `\n\n🕐 ${fmtDate(now)} (Toshkent)`,
     [[{ text: '🔄 Yangilash', callback_data: 'hp:stats' }], HOME]);
 }
@@ -120,8 +142,8 @@ export async function showUsers(chatId, page, messageId, onlyBanned = false) {
   const where = onlyBanned ? 'WHERE banned = 1 AND manual_ban = 1' : '';
   const total = await count(`users ${where}`);
   const [pg, pages] = clamp(page, total, 10);
-  const rows = await db.all(`SELECT tg_id, first_name, username, created_at FROM users ${where}
-    ORDER BY ${TS('created_at')} DESC, tg_id LIMIT 10 OFFSET ${(pg - 1) * 10}`);
+  const rows = await withNames(await db.all(`SELECT tg_id, first_name, username, created_at FROM users ${where}
+    ORDER BY ${TS('created_at')} DESC, tg_id LIMIT 10 OFFSET ${(pg - 1) * 10}`));
   const list = rows.map((r) => `${line(r)}, ${fmtDate(toSec(r.created_at)).slice(0, 10)} dan`).join('\n\n');
   return paint(chatId, messageId,
     `${onlyBanned ? '⛔ CHEKLANGANLAR' : '👥 FOYDALANUVCHILAR'}: ${fmt(total)} ta\n\n${list || 'Hech kim yo‘q.'}` +
@@ -135,8 +157,8 @@ export async function showUsers(chatId, page, messageId, onlyBanned = false) {
 export async function showBlockers(chatId, page, messageId) {
   const total = await count('users WHERE bot_blocked = 1');
   const [pg, pages] = clamp(page, total, 10);
-  const rows = await db.all(`SELECT tg_id, first_name, username, blocked_bot_at FROM users WHERE bot_blocked = 1
-    ORDER BY blocked_bot_at IS NULL, ${TS('blocked_bot_at')} DESC, tg_id LIMIT 10 OFFSET ${(pg - 1) * 10}`);
+  const rows = await withNames(await db.all(`SELECT tg_id, first_name, username, blocked_bot_at FROM users WHERE bot_blocked = 1
+    ORDER BY blocked_bot_at IS NULL, ${TS('blocked_bot_at')} DESC, tg_id LIMIT 10 OFFSET ${(pg - 1) * 10}`));
   const list = rows.map((r) => `${line(r)}\nBloklagan: ${toSec(r.blocked_bot_at) ? fmtDate(toSec(r.blocked_bot_at)) : 'sana noma’lum'}`).join('\n\n');
   return paint(chatId, messageId,
     `🚫 BOTNI BLOKLAGANLAR: ${fmt(total)} ta\n\n${list || 'Hozircha aniqlanmagan.'}\n\n` +
@@ -149,10 +171,10 @@ export async function showBlockers(chatId, page, messageId) {
 export async function showBuyers(chatId, page, messageId) {
   const total = num((await db.get('SELECT count(DISTINCT user_id) AS n FROM payments'))?.n);
   const [pg, pages] = clamp(page, total, 8);
-  const rows = await db.all(`SELECT p.user_id AS tg_id, u.first_name, u.username, u.premium_until, count(*) AS n,
+  const rows = await withNames(await db.all(`SELECT p.user_id AS tg_id, u.first_name, u.username, u.premium_until, count(*) AS n,
       sum(CASE WHEN p.refunded = 0 THEN p.stars ELSE 0 END) AS stars, max(p.id) AS last
     FROM payments p LEFT JOIN users u ON u.tg_id = p.user_id
-    GROUP BY p.user_id ORDER BY last DESC LIMIT 8 OFFSET ${(pg - 1) * 8}`);
+    GROUP BY p.user_id ORDER BY last DESC LIMIT 8 OFFSET ${(pg - 1) * 8}`));
   const list = rows.map((r) => `${line(r)}\nPremium: ${premiumText(r.premium_until)}\nXaridlar: ${fmt(r.n)} ta, ${fmt(r.stars)} ⭐`).join('\n\n');
   return paint(chatId, messageId,
     `💎 PREMIUM MIJOZLAR: ${fmt(total)} ta\n\n${list || 'Hali hech kim sotib olmagan.'}` +
@@ -180,6 +202,7 @@ export async function findUser(chatId, adminId, text) {
 }
 
 export async function showUser(chatId, id, messageId = null) {
+  await fillName(id);
   const u = await db.get('SELECT * FROM users WHERE tg_id = :u', { ':u': id });
   if (!u) return paint(chatId, messageId, '😔 Foydalanuvchi topilmadi.', [HOME]);
   const p = { ':u': id };
@@ -193,7 +216,7 @@ export async function showUser(chatId, id, messageId = null) {
   const spent = pays.reduce((sum, x) => sum + (Number(x.refunded) === 1 ? 0 : num(x.stars)), 0);
   const history = pays.slice(0, 8).map((x) => `#${x.id} · ${fmtDate(x.paid_at)}\n${planName(x.plan)}, ${x.stars} ⭐` +
     `${Number(x.refunded) === 1 ? ' · ↩️ qaytarilgan' : ''}\nTranzaksiya: ${x.charge_id}`).join('\n\n');
-  return paint(chatId, messageId,
+  const card = (rows) => paint(chatId, messageId,
     `👤 ${line(u)}\n\n` +
     `Holati: ${status}\n` +
     `Qo‘shilgan: ${fmtDate(toSec(u.created_at))}\n` +
@@ -202,13 +225,21 @@ export async function showUser(chatId, id, messageId = null) {
     `\n💎 Premium: ${premiumText(u.premium_until)}` +
     (pays.length ? `\nXaridlar: ${fmt(pays.length)} ta, to‘lagani ${fmt(spent)} ⭐\n\n${history}` : '\nXaridlar: yo‘q') +
     (pays.length > 8 ? '\n\nHammasi «To‘lovlar fayli»da.' : ''),
-    [
-      admin ? [] : [banned
-        ? { text: '🔓 Cheklovni olib tashlash', callback_data: `hp:unban:${id}` }
-        : { text: '⛔ Cheklash', callback_data: `hp:ban:${id}` }],
-      [{ text: '👥 Foydalanuvchilar', callback_data: 'hp:users:1' }],
-      HOME,
-    ]);
+    rows);
+  const rows = [
+    admin ? [] : [banned
+      ? { text: '🔓 Cheklovni olib tashlash', callback_data: `hp:unban:${id}` }
+      : { text: '⛔ Cheklash', callback_data: `hp:ban:${id}` }],
+    [{ text: '👥 Foydalanuvchilar', callback_data: 'hp:users:1' }],
+    HOME,
+  ];
+  try {
+    return await card([[{ text: '💬 Profilni ochish', url: profileUrl(u) }], ...rows]);
+  } catch (e) {
+    // Maxfiylik sozlamasi yopiq bo'lsa, Telegram bunday tugmani rad etadi
+    if (!/BUTTON_USER/.test(String(e?.description))) throw e;
+    return card(rows);
+  }
 }
 
 export async function setUserBan(adminId, id, ban) {
@@ -248,8 +279,8 @@ export async function noteSpam(userId) {
 export async function showAlerts(chatId, page, messageId) {
   const total = await count('alerts');
   const [pg, pages] = clamp(page, total, 8);
-  const rows = await db.all(`SELECT a.created_at AS at, a.user_id AS tg_id, u.first_name, u.username FROM alerts a
-    LEFT JOIN users u ON u.tg_id = a.user_id ORDER BY a.id DESC LIMIT 8 OFFSET ${(pg - 1) * 8}`);
+  const rows = await withNames(await db.all(`SELECT a.created_at AS at, a.user_id AS tg_id, u.first_name, u.username FROM alerts a
+    LEFT JOIN users u ON u.tg_id = a.user_id ORDER BY a.id DESC LIMIT 8 OFFSET ${(pg - 1) * 8}`));
   const unique = [...new Map(rows.map((r) => [r.tg_id, r])).values()];
   return paint(chatId, messageId,
     `⚠️ OGOHLANTIRISHLAR: ${fmt(total)} ta\n\n` +
