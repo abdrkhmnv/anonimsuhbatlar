@@ -44,12 +44,13 @@ async function homeView(userId) {
     ]);
   }
   if (until < LIFETIME) {
-    const buttons = Object.entries(PLANS)
-      .map(([id, p]) => ({ text: `${p.stars} ⭐ ${p.label}`, callback_data: `buy:${id}` }));
+    const buttons = await planButtons(userId);
     for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
   }
 
-  return { text: `💎 PREMIUM\n\n${status}\n\n${FEATURES}`, reply_markup: { inline_keyboard: rows } };
+  const consent = until < LIFETIME
+    ? '\n\nTo‘lov qilsangiz, shartlarga (/terms) rozi bo‘lasiz. Premium yoqilgach, to‘lov qaytarilmaydi.' : '';
+  return { text: `💎 PREMIUM\n\n${status}\n\n${FEATURES}${consent}`, reply_markup: { inline_keyboard: rows } };
 }
 
 export async function sendPremium(chatId, userId) {
@@ -62,32 +63,34 @@ export async function editPremium(chatId, messageId, userId) {
   return edit(chatId, messageId, v.text, { reply_markup: v.reply_markup });
 }
 
-// Sotib olishdan oldin shartlarga rozilik
-export async function confirmPlan(chatId, messageId, planId) {
+const invoice = (userId, planId) => {
   const plan = PLANS[planId];
-  if (!plan) return null;
-  return edit(chatId, messageId, `${TERMS}\n\nTanlangan tarif: ${plan.label} — ${plan.stars} ⭐`, {
-    reply_markup: {
-      inline_keyboard: [
-        [{ text: `✅ Roziman, ${plan.stars} ⭐ to‘lash`, callback_data: `pay:${planId}` }],
-        cancelRow,
-      ],
-    },
-  });
-}
-
-export async function sendPlanInvoice(chatId, userId, planId) {
-  const plan = PLANS[planId];
-  if (!plan) return null;
-  return api.sendInvoice({
-    chat_id: chatId,
+  return {
     title: `Premium — ${plan.label}`,
-    description: 'Avto javob, qo‘shimcha havolalar, majburiy obunasiz foydalanish.',
+    description: 'Avto javob, qo‘shimcha havolalar, majburiy obunasiz. Yoqilgach, to‘lov qaytarilmaydi: /terms',
     payload: `prem:${planId}:${userId}`,
     provider_token: '',
     currency: 'XTR',
     prices: [{ label: `Premium ${plan.label}`, amount: plan.stars }],
-  });
+  };
+};
+
+// Tarif tugmasi to'lov oynasini darhol ochadi. Havola yaratilmasa, tugma chatga hisob-faktura yuboradi.
+async function planButtons(userId) {
+  return Promise.all(Object.entries(PLANS).map(async ([id, p]) => {
+    const text = `${p.stars} ⭐ ${p.label}`;
+    try {
+      return { text, url: await api.createInvoiceLink(invoice(userId, id)) };
+    } catch (e) {
+      console.error('invoice link', e?.description || e?.message || e);
+      return { text, callback_data: `buy:${id}` };
+    }
+  }));
+}
+
+export async function sendPlanInvoice(chatId, userId, planId) {
+  if (!PLANS[planId]) return null;
+  return api.sendInvoice({ chat_id: chatId, ...invoice(userId, planId) });
 }
 
 // To'lovdan oldingi tekshiruv. null — to'lashga ruxsat, aks holda sabab.

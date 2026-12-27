@@ -14,7 +14,7 @@ import {
   createReport, newReports, sendReportCard, banByReport, rejectReport, unbanByReport,
 } from '../lib/moderation.js';
 import {
-  editPremium, confirmPlan, sendPlanInvoice, sendPremium, editGreeting, clearGreeting,
+  editPremium, sendPlanInvoice, sendPremium, editGreeting, clearGreeting,
   editLinks, deleteLink, setInput, editSales, confirmRefund, refund,
 } from '../lib/premium.js';
 import { isPremium } from '../lib/plans.js';
@@ -243,13 +243,9 @@ export default async function handler(query) {
     }
 
     // Premium: buy:<tarif> (shartlar) → pay:<tarif> (to'lov)
-    if (cmd === 'buy') {
+    // 'pay' — eski xabarlardagi "Roziman" tugmasi
+    if (cmd === 'buy' || cmd === 'pay') {
       await answer();
-      return confirmPlan(chatId, messageId, sub);
-    }
-    if (cmd === 'pay') {
-      await answer();
-      await removeMessage(chatId, messageId);
       return sendPlanInvoice(chatId, userId, sub);
     }
     if (cmd === 'pm') {
