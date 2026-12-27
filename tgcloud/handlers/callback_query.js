@@ -14,6 +14,11 @@ import {
   createReport, newReports, sendReportCard, banByReport, rejectReport, unbanByReport,
 } from '../lib/moderation.js';
 import {
+  editPremium, confirmPlan, sendPlanInvoice, sendPremium, editGreeting, clearGreeting,
+  editLinks, deleteLink, setInput, editSales, confirmRefund, refund,
+} from '../lib/premium.js';
+import { isPremium } from '../lib/plans.js';
+import {
   editPanel, editHelp, runCheck, setSession, getSession, createBroadcast,
   runBroadcast, stopBroadcast, progressText, editChannels, editBanned,
 } from '../lib/admin.js';
@@ -102,6 +107,18 @@ export default async function handler(query) {
         await answer('🗑 Olib tashlandi');
         return editChannels(chatId, messageId);
       }
+      if (action === 'prem') {
+        await answer();
+        return editSales(chatId, messageId);
+      }
+      if (action === 'rfask') {
+        await answer();
+        return confirmRefund(chatId, messageId, Number(args[0]));
+      }
+      if (action === 'rf') {
+        await answer(await refund(Number(args[0])), true);
+        return editSales(chatId, messageId);
+      }
       if (action === 'chk') {
         await answer('🔍 Tekshirilmoqda, biroz kuting...');
         await edit(chatId, messageId, '🔍 Tekshirilmoqda, biroz kuting...');
@@ -171,6 +188,47 @@ export default async function handler(query) {
       await answer('Bekor qilindi');
       await removeMessage(chatId, messageId);
       return showHome(chatId, userId);
+    }
+
+    // Premium: buy:<tarif> (shartlar) → pay:<tarif> (to'lov)
+    if (cmd === 'buy') {
+      await answer();
+      return confirmPlan(chatId, messageId, sub);
+    }
+    if (cmd === 'pay') {
+      await answer();
+      await removeMessage(chatId, messageId);
+      return sendPlanInvoice(chatId, userId, sub);
+    }
+    if (cmd === 'pm') {
+      if (sub === 'home') {
+        await answer();
+        const user = await getUser(userId);
+        if (user?.inputMode) await clearPending(userId);
+        // /start ostidagi tugma bosh sahifani o'chirmaydi, yangi xabar ochadi
+        return query.message?.text?.includes('PREMIUM') || query.message?.text?.includes('HAVOLALARIM') ||
+          query.message?.text?.includes('AVTO JAVOB')
+          ? editPremium(chatId, messageId, userId)
+          : sendPremium(chatId, userId);
+      }
+      if (!isPremium(await getUser(userId))) return answer('💎 Bu Premium imkoniyati. /premium', true);
+      await answer();
+      if (sub === 'greet') return editGreeting(chatId, messageId, userId);
+      if (sub === 'greetoff') {
+        await clearGreeting(userId);
+        return editPremium(chatId, messageId, userId);
+      }
+      if (sub === 'links') return editLinks(chatId, messageId, userId);
+      if (sub === 'del') {
+        await deleteLink(userId, args[0]);
+        return editLinks(chatId, messageId, userId);
+      }
+      if (sub === 'add') {
+        await setInput(userId, 'link');
+        return send(chatId,
+          '✏️ Havola nomini yuboring: 4–32 ta lotin harfi, raqam yoki _.\nMasalan: ayubxon_insta\n\nBekor qilish: /cancel');
+      }
+      return null;
     }
 
     // Majburiy obunani tekshirish: sub:<havola kodi yoki bo'sh>

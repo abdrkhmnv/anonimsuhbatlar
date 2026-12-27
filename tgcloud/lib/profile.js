@@ -4,12 +4,15 @@ import { settings } from '../schema.js';
 import { ADMIN_IDS } from './config.js';
 
 // Matnlar o'zgarsa, raqamni oshiring — bot keyingi /start da qayta o'rnatadi.
-const VERSION = '1';
+const VERSION = '2';
 
 const COMMANDS = [
   { command: 'start', description: 'Shaxsiy havolam' },
   { command: 'help', description: 'Bot qanday ishlaydi' },
+  { command: 'premium', description: 'Premium imkoniyatlar' },
   { command: 'cancel', description: 'Yozishni bekor qilish' },
+  { command: 'terms', description: 'Premium shartlari' },
+  { command: 'paysupport', description: 'To‘lov bo‘yicha yordam' },
 ];
 
 const DESCRIPTION =

@@ -19,6 +19,8 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 - Majburiy obuna (admin paneldan yoqiladi, faqat ochiq kanallar)
 - Buyruqlar menyusi, bot tavsifi va /help
 - Admin panelda havola orqali qo‘shilganlar statistikasi
+- 💎 Premium (Telegram Stars): avto javob, 3 tagacha qo‘shimcha havola va statistika, majburiy obunasiz.
+  `/premium`, `/terms`, `/paysupport`; tariflar `lib/plans.js` da. Premium yuboruvchining kimligini ko‘rsatmaydi
 - Havola egasining ismi ko‘rinadi, **yuboruvchi hech qayerda ko‘rinmaydi** (tugmalarda faqat xabar raqami turadi)
 - Bot guruhlarda javob bermaydi, faqat shaxsiy chatda ishlaydi
 
@@ -54,6 +56,8 @@ tgcloud/
   lib/moderation.js          — spam limiti, shikoyat, ban
   lib/subscription.js        — majburiy obuna
   lib/profile.js             — buyruqlar menyusi va bot tavsifi
+  lib/plans.js, premium.js   — tariflar va Premium
+  handlers/pre_checkout_query.js — to‘lovni tasdiqlash
   lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish
   lib/admin.js               — statistika, admin panel, e'lon, tekshiruv
   handlers/message.js        — kelgan xabarlar

@@ -181,6 +181,7 @@ export const panelKeyboard = {
       { text: '⛔ Banlanganlar', callback_data: 'adm:banned' },
     ],
     [{ text: '📣 Majburiy obuna', callback_data: 'adm:ch' }],
+    [{ text: '💎 Premium sotuvlar', callback_data: 'adm:prem' }],
     [{ text: '📢 Ommaviy e’lon yuborish', callback_data: 'bc:start' }],
     [{ text: 'ℹ️ Yordam', callback_data: 'adm:help' }],
   ],
@@ -259,6 +260,7 @@ export const HELP_TEXT =
   '🚩 Shikoyatlar — ko‘rilmagan shikoyatlar; har birini «Ban» yoki «Rad etish» bilan yoping.\n' +
   '⛔ Banlanganlar — banni olib tashlash.\n' +
   '📣 Majburiy obuna — kanal qo‘shish yoki olib tashlash (bot kanalda admin bo‘lishi kerak).\n\n' +
+  '💎 Premium sotuvlar — xaridlar; istisno holatda Stars qaytarish. To‘lov murojaatiga xabarni surib javob yozasiz.\n\n' +
   'STATISTIKA NIMANI BILDIRADI\n' +
   '• Botni bloklagan — botni bloklagan yoki akkauntini o‘chirgan foydalanuvchilar. ' +
   'Bot bloklanishi bilan avtomatik qayd etiladi. Foydalanuvchi qayta /start bossa, ' +

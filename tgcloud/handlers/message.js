@@ -1,7 +1,7 @@
 import { isAdmin, SESSION_MINUTES } from '../lib/config.js';
 import { send, removeMessage, fmt, nowSec } from '../lib/ui.js';
 import {
-  touchUser, getUser, getUserByCode, setReferrer, setPending, clearPending,
+  touchUser, getUser, setReferrer, setPending, clearPending,
 } from '../lib/users.js';
 import { resolveSwipe, getAlbum, claimAlbum, addLink } from '../lib/threads.js';
 import {
@@ -11,6 +11,10 @@ import { sendPanel, sendChannels, getSession, setSession, aliveCount } from '../
 import { missingChannels, showSubscribe, addChannel } from '../lib/subscription.js';
 import { tooFast } from '../lib/moderation.js';
 import { ensureBotProfile } from '../lib/profile.js';
+import {
+  activatePayment, sendPremium, paySupport, supportReply, handleInput, resolveCode,
+  countMessage, TERMS,
+} from '../lib/premium.js';
 
 // Admin e'lon tayyorlayotgan bo'lsa — xabarni e'lon qoralamasi sifatida oladi.
 // true qaytarsa, xabar shu yerda ishlov berildi.
@@ -74,6 +78,7 @@ const HELP =
   '🚫 Bloklash — shu odam sizga boshqa yoza olmaydi.\n' +
   '🚩 Shikoyat — haqorat yoki tahdid bo‘lsa, admin ko‘rib chiqadi.\n' +
   '⏸ Pauza va ♻️ yangi havola — /start menyusida.\n' +
+  '💎 Qo‘shimcha imkoniyatlar — /premium, shartlari — /terms.\n' +
   `✍️ Xabardan keyin ${SESSION_MINUTES} daqiqa ichida yozganlaringiz o‘sha odamga boradi.`;
 
 export default async function handler(message) {
@@ -87,6 +92,9 @@ export default async function handler(message) {
   try {
     const user = await touchUser(message.from);
 
+    if (message.successful_payment) return activatePayment(message);
+
+    if (isAdmin(userId) && message.reply_to_message && await supportReply(message)) return;
     if (isAdmin(userId) && await handleAdminBroadcastInput(message, text)) return;
 
     if (text === '/admin') {
@@ -97,12 +105,20 @@ export default async function handler(message) {
 
     if (text === '/cancel') return showHome(chatId, userId);
     if (text === '/help') return send(chatId, HELP);
+    if (text === '/premium') {
+      await ensureBotProfile();
+      return sendPremium(chatId, userId);
+    }
+    if (text === '/terms') return send(chatId, TERMS);
+    if (/^\/paysupport(\s|$)/.test(text)) {
+      return paySupport(message, text.slice('/paysupport'.length).trim());
+    }
 
     const [command, code] = text.split(/\s+/);
     if (command === '/start') {
       await ensureBotProfile();
       if (user.isNew && code) {
-        const referrer = await getUserByCode(code);
+        const { user: referrer } = await resolveCode(code);
         if (referrer && referrer.tgId !== userId) await setReferrer(userId, referrer.tgId);
       }
       return openStart(chatId, userId, code);
@@ -112,11 +128,14 @@ export default async function handler(message) {
 
     if (message.pinned_message) return; // xizmat xabari
 
+    if (user.inputMode && !message.reply_to_message) return handleInput(message, user);
+
     // Xabar kimga ketadi: avval surib javob berish, keyin ochiq suhbat
     const swipe = await resolveSwipe(message, userId);
     const expired = !swipe && !!user.pendingRecipientId &&
       user.pendingExpiresAt != null && Number(user.pendingExpiresAt) < nowSec();
     let route = swipe;
+    const via = swipe ? null : user.pendingVia;
     if (!route && user.pendingRecipientId && !expired) {
       route = {
         targetId: user.pendingRecipientId,
@@ -212,12 +231,14 @@ export default async function handler(message) {
       `\n\nYana yozsangiz, ${SESSION_MINUTES} daqiqa ichida shu odamga boradi.`,
       { reply_markup: sentKeyboard(result.msgId) });
 
+    if (via) await countMessage(via);
     await addLink(chatId, done.message_id, result.msgId);
     await setPending(userId, {
       recipientId: targetId,
       isReply,
       promptMessageId: done.message_id,
       expiresAt: nowSec() + SESSION_MINUTES * 60,
+      via,
     });
   } catch (error) {
     console.error('Message handler error:', error?.description || error?.message || error);
