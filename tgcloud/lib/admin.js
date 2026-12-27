@@ -4,8 +4,7 @@ import * as sdk from 'sdk';
 import { broadcasts, broadcastSessions } from '../schema.js';
 import { ADMIN_IDS, RUN_BUDGET_MS, BATCH_SIZE, TZ_OFFSET_SEC } from './config.js';
 import {
-  send, edit, fmt, fmtDate, nowSec, sleep, isUnreachableError, toSec,
-} from './ui.js';
+  send, edit, fmt, fmtDate, nowSec, sleep, isUnreachableError, toSec, cut } from './ui.js';
 import { setBotBlocked, syncOldUsers, fillName } from './users.js';
 import { listChannels } from './subscription.js';
 import { bannedList } from './moderation.js';
@@ -152,7 +151,7 @@ export async function panelText() {
     `├ Oxirgi 7 kun: ${fmt(s.referred_week)}\n` +
     `└ Jami: ${fmt(s.referred)}\n` +
     (top.length
-      ? `Eng faol taklif qiluvchilar:\n${top.map((r, i) => `${i + 1}. ${String(r.name || '—').slice(0, 30)} — ${fmt(r.n)}`).join('\n')}\n`
+      ? `Eng faol taklif qiluvchilar:\n${top.map((r, i) => `${i + 1}. ${cut(r.name || '—', 30)} — ${fmt(r.n)}`).join('\n')}\n`
       : '') +
     '\n';
 

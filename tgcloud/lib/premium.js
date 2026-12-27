@@ -3,7 +3,7 @@ import { eq, and } from 'sdk/db';
 import { users, payments, aliases, links } from '../schema.js';
 import { ADMIN_IDS } from './config.js';
 import { PLANS, LIFETIME, MAX_LINKS, GREETING_MAX, isPremium } from './plans.js';
-import { send, edit, fmt, fmtDate, botUsername } from './ui.js';
+import { send, edit, fmt, fmtDate, botUsername, cut } from './ui.js';
 import { getUser, getUserByCode, clearPending } from './users.js';
 
 const DAY = 86400;
@@ -268,7 +268,7 @@ export async function paySupport(message, text) {
       `🧾 TO‘LOV MUROJAATI\n${message.from.first_name || ''} (ID ${message.from.id})\n` +
       (last ? `Oxirgi xarid: ${PLANS[last.plan]?.label}, ${last.stars} ⭐, ${fmtDate(last.paid_at)}${last.refunded ? ' (qaytarilgan)' : ''}`
         : 'Xarid topilmadi') +
-      `\n\n${text.slice(0, 3000)}\n\nJavob berish uchun shu xabarni surib yozing.`,
+      `\n\n${cut(text, 3000)}\n\nJavob berish uchun shu xabarni surib yozing.`,
       adminId === ADMIN_IDS[0]
         ? { reply_markup: { inline_keyboard: [[{ text: '👤 To‘lov tarixini ko‘rish', callback_data: `hp:user:${message.from.id}` }]] } }
         : {});

@@ -2,7 +2,7 @@ import { api, db } from 'sdk';
 import { eq, and } from 'sdk/db';
 import { users, reports } from '../schema.js';
 import { ADMIN_IDS, RATE_LIMIT_PER_MIN, isAdmin } from './config.js';
-import { send, nowSec } from './ui.js';
+import { send, nowSec, cut } from './ui.js';
 import { clearPending } from './users.js';
 import { getMessage } from './threads.js';
 
@@ -28,7 +28,7 @@ export async function sendReportCard(adminId, report) {
       chat_id: adminId, from_chat_id: report.senderId, message_id: msg.senderMessageId,
     });
   } catch (_) {
-    await send(adminId, `Xabar: ${String(msg?.text || '—').slice(0, 3000)}`);
+    await send(adminId, `Xabar: ${cut(msg?.text || '—', 3000)}`);
   }
   const count = await db.$count(reports, eq(reports.senderId, report.senderId));
   await send(adminId,
