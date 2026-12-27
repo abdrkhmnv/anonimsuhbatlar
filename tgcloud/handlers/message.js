@@ -13,6 +13,7 @@ import { tooFast } from '../lib/moderation.js';
 import { logAdmin } from '../lib/audit.js';
 import { findUser, noteSpam, isOwner } from '../lib/report.js';
 import { ensureBotProfile } from '../lib/profile.js';
+import { deliverGift, handleGiftInput, showCollection } from '../lib/gifts.js';
 import {
   activatePayment, sendPremium, paySupport, supportReply, handleInput, resolveCode,
   TERMS,
@@ -91,6 +92,7 @@ const HELP =
   '🚩 Shikoyat — haqorat yoki tahdid bo‘lsa, admin ko‘rib chiqadi.\n' +
   '⏸ Pauza va ♻️ yangi havola — /start menyusida.\n' +
   '💎 Qo‘shimcha imkoniyatlar — /premium, shartlari — /terms.\n' +
+  '🎁 Xabar yuborgach anonim sovg‘a qo‘shishingiz mumkin, to‘plamingiz — /gifts.\n' +
   `✍️ Xabardan keyin ${SESSION_MINUTES} daqiqa ichida yozganlaringiz o‘sha odamga boradi.`;
 
 export default async function handler(message) {
@@ -104,7 +106,11 @@ export default async function handler(message) {
   try {
     const user = await touchUser(message.from);
 
-    if (message.successful_payment) return activatePayment(message);
+    if (message.successful_payment) {
+      return String(message.successful_payment.invoice_payload).startsWith('gift:')
+        ? deliverGift(message)
+        : activatePayment(message);
+    }
 
     if (isAdmin(userId) && message.reply_to_message && await supportReply(message)) return;
     if (isAdmin(userId) && await handleAdminBroadcastInput(message, text)) return;
@@ -122,6 +128,7 @@ export default async function handler(message) {
       return sendPremium(chatId, userId);
     }
     if (text === '/terms') return send(chatId, TERMS);
+    if (text === '/gifts') return showCollection(chatId, userId);
     if (/^\/paysupport(\s|$)/.test(text)) {
       return paySupport(message, text.slice('/paysupport'.length).trim());
     }
@@ -140,7 +147,9 @@ export default async function handler(message) {
 
     if (message.pinned_message) return; // xizmat xabari
 
-    if (user.inputMode && !message.reply_to_message) return handleInput(message, user);
+    if (user.inputMode && !message.reply_to_message) {
+      return user.inputMode.startsWith('gift:') ? handleGiftInput(message, user) : handleInput(message, user);
+    }
 
     // Xabar kimga ketadi: avval surib javob berish, keyin ochiq suhbat
     const swipe = await resolveSwipe(message, userId);

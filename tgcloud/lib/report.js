@@ -7,6 +7,7 @@ import { send, edit, fmt, fmtDate, nowSec, toSec, cut } from './ui.js';
 import { clearPending, syncOldUsers, fillName } from './users.js';
 import { setSession } from './admin.js';
 import { PLANS, LIFETIME } from './plans.js';
+import { giftTitle } from './giftCatalog.js';
 import { logAdmin } from './audit.js';
 
 export const OWNER_ID = ADMIN_IDS[0];
@@ -111,6 +112,8 @@ export async function showStats(chatId, messageId) {
     FROM (SELECT ${TS('created_at')} AS c FROM messages)`, p);
   const pay = await db.get(`SELECT count(*) AS n, sum(stars) AS stars,
     sum(refunded) AS back, sum(CASE WHEN refunded = 1 THEN stars ELSE 0 END) AS back_stars FROM payments`);
+  const gift = await db.get(`SELECT count(*) AS n, coalesce(sum(stars), 0) AS stars, coalesce(sum(refunded), 0) AS back
+    FROM (SELECT CASE WHEN refunded = 1 THEN 0 ELSE stars END AS stars, refunded FROM gifts)`);
   const day = (table) => db.all(
     `SELECT (${TS('created_at')} + ${TZ_OFFSET_SEC}) / ${DAY} AS d, count(*) AS n FROM ${table}
      WHERE ${TS('created_at')} >= :s GROUP BY d`, { ':s': today - 6 * DAY });
@@ -132,6 +135,7 @@ export async function showStats(chatId, messageId) {
     `Botni bloklagan: ${fmt(u.blocked)}\nPauzada: ${fmt(u.paused)}\nCheklangan: ${fmt(u.banned)}\nHavola orqali kelgan: ${fmt(u.referred)}\n\n` +
     `💬 XABARLAR\nJami: ${fmt(m.total)}\nBugun / 7 kun / 30 kun: ${fmt(m.d1)} / ${fmt(m.d7)} / ${fmt(m.d30)}\n\n` +
     `💎 PREMIUM\nFaol: ${fmt(u.premium)}\nXaridlar: ${fmt(pay.n)} ta, ${fmt(pay.stars)} ⭐\nQaytarilgan: ${fmt(pay.back)} ta, ${fmt(pay.back_stars)} ⭐\n\n` +
+    `🎁 SOVG‘ALAR\nSotilgan: ${fmt(gift.n - gift.back)} ta, ${fmt(gift.stars)} ⭐\nQaytarilgan: ${fmt(gift.back)} ta\n\n` +
     `📨 KUNMA-KUN\n${days.join('\n')}` +
     (top.length ? `\n\n🔗 ENG KO‘P TAKLIF QILGAN\n${top.map((r, i) => `${i + 1}. ${link(r)}: ${fmt(r.n)}`).join('\n')}` : '') +
     `\n\n🕐 ${fmtDate(now)} (Toshkent)`,
@@ -216,6 +220,11 @@ export async function showUser(chatId, id, messageId = null) {
   const spent = pays.reduce((sum, x) => sum + (Number(x.refunded) === 1 ? 0 : num(x.stars)), 0);
   const history = pays.slice(0, 8).map((x) => `#${x.id} · ${fmtDate(x.paid_at)}\n${planName(x.plan)}, ${x.stars} ⭐` +
     `${Number(x.refunded) === 1 ? ' · ↩️ qaytarilgan' : ''}\nTranzaksiya: ${x.charge_id}`).join('\n\n');
+  // Faqat xaridlar: sovg'a kimga ketgani ko'rsatilmaydi
+  const bought = await db.all('SELECT type, serial, stars, created_at, refunded, charge_id FROM gifts WHERE buyer_id = :u ORDER BY id DESC', p);
+  const giftStars = bought.reduce((sum, x) => sum + (Number(x.refunded) === 1 ? 0 : num(x.stars)), 0);
+  const giftList = bought.slice(0, 5).map((x) => `${giftTitle(x.type, x.serial)}, ${x.stars} ⭐ · ${fmtDate(x.created_at)}` +
+    `${Number(x.refunded) === 1 ? ' · ↩️ qaytarilgan' : ''}\nTranzaksiya: ${x.charge_id}`).join('\n\n');
   const card = (rows) => paint(chatId, messageId,
     `👤 ${line(u)}\n\n` +
     `Holati: ${status}\n` +
@@ -224,7 +233,8 @@ export async function showUser(chatId, id, messageId = null) {
     `Yuborgan xabarlari: ${fmt(sent)}\nOlgan xabarlari: ${fmt(got)}\nTaklif qilgan: ${fmt(invited)} kishi\n` +
     `\n💎 Premium: ${premiumText(u.premium_until)}` +
     (pays.length ? `\nXaridlar: ${fmt(pays.length)} ta, to‘lagani ${fmt(spent)} ⭐\n\n${history}` : '\nXaridlar: yo‘q') +
-    (pays.length > 8 ? '\n\nHammasi «To‘lovlar fayli»da.' : ''),
+    (pays.length > 8 ? '\n\nHammasi «To‘lovlar fayli»da.' : '') +
+    (bought.length ? `\n\n🎁 Sovg‘a xaridlari: ${fmt(bought.length)} ta, ${fmt(giftStars)} ⭐\n\n${giftList}` : ''),
     rows);
   const rows = [
     admin ? [] : [banned
@@ -316,13 +326,19 @@ export async function sendFile(chatId) {
 export async function sendPaymentsFile(chatId) {
   const rows = await db.all(`SELECT p.id, p.user_id, u.username, u.first_name, p.plan, p.stars, p.paid_at, p.refunded,
     p.charge_id, u.premium_until FROM payments p LEFT JOIN users u ON u.tg_id = p.user_id ORDER BY p.id`);
+  const bought = await db.all(`SELECT g.id, g.buyer_id, u.username, u.first_name, g.type, g.serial, g.stars, g.created_at,
+    g.refunded, g.charge_id, u.premium_until FROM gifts g LEFT JOIN users u ON u.tg_id = g.buyer_id ORDER BY g.id`);
+  const giftRows = bought.map((r) => [`G${r.id}`, r.buyer_id, cell(r.username), cell(r.first_name),
+    cell(`Sovg‘a: ${giftTitle(r.type, r.serial)}`), r.stars, fmtDate(r.created_at, true),
+    Number(r.refunded) === 1 ? 'ha' : '', cell(r.charge_id), cell(premiumText(r.premium_until))].join(','));
   const body = ['Xarid,ID,Username,Ism,Tarif,Stars,Sana (Toshkent),Qaytarilgan,Tranzaksiya ID,Premium holati']
     .concat(rows.map((r) => [r.id, r.user_id, cell(r.username), cell(r.first_name), cell(planName(r.plan)), r.stars,
       fmtDate(r.paid_at, true), Number(r.refunded) === 1 ? 'ha' : '', cell(r.charge_id), cell(premiumText(r.premium_until))].join(',')))
+    .concat(giftRows)
     .join('\n');
   return api.sendDocument({
     chat_id: chatId,
     document: new InputFile(new TextEncoder().encode(`\uFEFF${body}`), 'tolovlar.csv', { type: 'text/csv' }),
-    caption: `${fmt(rows.length)} ta to‘lov.`,
+    caption: `${fmt(rows.length + bought.length)} ta to‘lov.`,
   });
 }

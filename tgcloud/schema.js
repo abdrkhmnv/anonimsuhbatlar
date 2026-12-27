@@ -134,6 +134,25 @@ export const aliases = table('aliases', {
   messages: integer('messages').notNull().default(0),
 });
 
+// Kolleksion sovg'alar: har bir xarid — bitta raqamli sovg'a
+export const gifts = table('gifts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  chargeId: text('charge_id').notNull().unique(),
+  type: text('type').notNull(),
+  serial: integer('serial').notNull(), // 0 = yetkazilmagan, raqami bo'shatilgan
+  bg: text('bg').notNull(),
+  symbol: text('symbol').notNull(),
+  buyerId: integer('buyer_id').notNull(),
+  ownerId: integer('owner_id').notNull(),
+  msgId: integer('msg_id').notNull(), // qaysi anonim xabarga qo'shilgan
+  stars: integer('stars').notNull(),
+  createdAt: integer('created_at').notNull(),
+  refunded: integer('refunded').notNull().default(0),
+}, (t) => ({
+  ownerIdx: index('idx_gifts_owner').on(t.ownerId),
+  typeIdx: index('idx_gifts_type').on(t.type),
+}));
+
 // Admin amallari jurnali (hisobot paneli)
 export const adminLog = table('admin_log', {
   id: integer('id').primaryKey({ autoIncrement: true }),

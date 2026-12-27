@@ -1,6 +1,7 @@
 import { api, db } from 'sdk';
 import { eq, and } from 'sdk/db';
 import { users, payments, aliases, links } from '../schema.js';
+import { BACKGROUNDS, SYMBOLS, giftTitle } from './giftCatalog.js';
 import { ADMIN_IDS } from './config.js';
 import { PLANS, LIFETIME, MAX_LINKS, GREETING_MAX, isPremium } from './plans.js';
 import { send, edit, fmt, fmtDate, botUsername, cut } from './ui.js';
@@ -9,6 +10,8 @@ import { getUser, getUserByCode, clearPending } from './users.js';
 const DAY = 86400;
 const cancelRow = [{ text: '❌ Bekor qilish', callback_data: 'pm:home' }];
 const backRow = [{ text: '⬅️ Premium', callback_data: 'pm:home' }];
+
+const odds = (table) => Object.values(table).map((x) => `${x.name} ${x.weight}%`).join(', ');
 
 export const TERMS =
   '📄 PREMIUM SHARTLARI\n\n' +
@@ -22,6 +25,13 @@ export const TERMS =
   '7. Muddat tugagach, avto javob yuborilmaydi va qo‘shimcha havolalar ishlamaydi. ' +
   'Qayta olsangiz, tiklanadi.\n' +
   '8. Narxlar o‘zgarishi mumkin, olingan Premium muddati o‘zgarmaydi.\n\n' +
+  '🎁 SOVG‘A SHARTLARI\n\n' +
+  '1. Sovg‘a Stars bilan olinadi va xabaringizni olgan odamga anonim boradi.\n' +
+  '2. Yetkazilgan sovg‘a uchun to‘lov qaytarilmaydi. Yetkazib bo‘lmasa, Stars avtomatik qaytadi.\n' +
+  '3. Sovg‘a faqat bot ichida turadi: Telegram profilida ko‘rinmaydi, NFT emas, pulga sotilmaydi ' +
+  'va almashtirilmaydi. Boshqa odamga bepul o‘tkazish mumkin.\n' +
+  '4. Fon va belgi tasodifiy tanlanadi. Fon: ' + odds(BACKGROUNDS) + '. Belgi: ' + odds(SYMBOLS) + '.\n' +
+  '5. To‘plam bot ishlab turgan muddat davomida saqlanadi.\n\n' +
   'To‘lov bo‘yicha muammo: /paysupport. Telegram yordam xizmati bu xaridlar bo‘yicha yordam bermaydi.';
 
 const FEATURES =
@@ -264,11 +274,17 @@ export async function paySupport(message, text) {
     'SELECT plan, stars, paid_at, refunded FROM payments WHERE user_id = :u ORDER BY id DESC LIMIT 1',
     { ':u': message.from.id },
   );
+  const gift = await db.get(
+    'SELECT type, serial, stars, created_at, refunded FROM gifts WHERE buyer_id = :u ORDER BY id DESC LIMIT 1',
+    { ':u': message.from.id },
+  );
   for (const adminId of ADMIN_IDS) {
     const card = await send(adminId,
       `🧾 TO‘LOV MUROJAATI\n${message.from.first_name || ''} (ID ${message.from.id})\n` +
       (last ? `Oxirgi xarid: ${PLANS[last.plan]?.label}, ${last.stars} ⭐, ${fmtDate(last.paid_at)}${last.refunded ? ' (qaytarilgan)' : ''}`
-        : 'Xarid topilmadi') +
+        : 'Premium xaridi topilmadi') +
+      (gift ? `\nOxirgi sovg‘a: ${giftTitle(gift.type, gift.serial)}, ${gift.stars} ⭐, ${fmtDate(gift.created_at)}` +
+        `${gift.refunded ? ' (qaytarilgan)' : ''}` : '') +
       `\n\n${cut(text, 3000)}\n\nJavob berish uchun shu xabarni surib yozing.`,
       adminId === ADMIN_IDS[0]
         ? { reply_markup: { inline_keyboard: [[{ text: '👤 To‘lov tarixini ko‘rish', callback_data: `hp:user:${message.from.id}` }]] } }
