@@ -1,10 +1,11 @@
 import { db } from 'sdk';
 import { eq } from 'sdk/db';
 import { users } from '../schema.js';
-import { isAdmin } from '../lib/config.js';
-import { send, removeMessage, fmt } from '../lib/ui.js';
-import { touchUser, getUser, clearPending, isBlockedBy } from '../lib/users.js';
-import { showHome, showPrompt, deliver } from '../lib/flows.js';
+import { isAdmin, SESSION_MINUTES } from '../lib/config.js';
+import { send, removeMessage, fmt, nowSec } from '../lib/ui.js';
+import { touchUser, getUser, setPending, clearPending, isBlockedBy } from '../lib/users.js';
+import { resolveSwipe, getAlbum, claimAlbum, addLink } from '../lib/threads.js';
+import { showHome, showPrompt, deliver, sentKeyboard } from '../lib/flows.js';
 import { sendPanel, getSession, setSession, aliveCount } from '../lib/admin.js';
 
 // Admin e'lon tayyorlayotgan bo'lsa — xabarni e'lon qoralamasi sifatida oladi.
@@ -93,17 +94,57 @@ export default async function handler(message) {
 
     if (text.startsWith('/')) return showHome(chatId, userId);
 
-    if (!user.pendingRecipientId) return showHome(chatId, userId);
+    if (message.pinned_message) return; // xizmat xabari
 
-    const targetId = user.pendingRecipientId;
-    const isReply = Number(user.pendingReplyTo) === 1;
+    // Xabar kimga ketadi: avval surib javob berish, keyin ochiq suhbat
+    const swipe = await resolveSwipe(message, userId);
+    const expired = !swipe && !!user.pendingRecipientId &&
+      user.pendingExpiresAt != null && Number(user.pendingExpiresAt) < nowSec();
+    let route = swipe;
+    if (!route && user.pendingRecipientId && !expired) {
+      route = {
+        targetId: user.pendingRecipientId,
+        isReply: Number(user.pendingReplyTo) === 1,
+        quoteId: user.pendingQuoteId,
+      };
+    }
+
+    // Albom: faqat birinchi qism tasdiq yoki ogohlantirish chiqaradi
+    if (message.media_group_id) {
+      const key = `${userId}:${message.media_group_id}`;
+      let album = await getAlbum(key);
+      if (!album && !(await claimAlbum(key, route?.targetId ?? 0, route?.isReply))) {
+        album = await getAlbum(key);
+      }
+      if (album) {
+        const target = swipe || (album.targetId
+          ? { targetId: album.targetId, isReply: Number(album.isReply) === 1 }
+          : null);
+        if (target) {
+          await deliver({
+            message, senderId: userId, targetId: target.targetId, isReply: target.isReply, follower: true,
+          });
+        }
+        return;
+      }
+    }
+
+    if (!route) {
+      if (!expired) return showHome(chatId, userId);
+      await clearPending(userId);
+      return send(chatId,
+        '⌛ Suhbat yopilgan, bu xabar yuborilmadi.\n\n' +
+        'Kerakli xabarni surib javob yozing yoki «↩️ Javob berish» tugmasini bosing.');
+    }
+
+    const { targetId, isReply, quoteId } = route;
 
     if (!(await getUser(targetId))) {
       await clearPending(userId);
       return send(chatId, '⚠️ Foydalanuvchi topilmadi. /start buyrug‘ini yuboring.');
     }
 
-    const result = await deliver({ message, senderId: userId, targetId, isReply });
+    const result = await deliver({ message, senderId: userId, targetId, isReply, quoteId });
 
     if (!result.ok) {
       if (result.reason === 'unsupported') {
@@ -111,21 +152,33 @@ export default async function handler(message) {
           '⚠️ Bu turdagi xabarni yuborib bo‘lmaydi.\n\n' +
           'Matn, rasm, video, GIF, stiker, ovozli yoki video xabar yuboring.');
       }
-      await removeMessage(chatId, user.pendingPromptMessageId);
-      await clearPending(userId);
+      // Surib yozilgan bo'lsa, boshqa odam bilan ochiq suhbatga tegmaydi
+      if (targetId === user.pendingRecipientId) {
+        await removeMessage(chatId, user.pendingPromptMessageId);
+        await clearPending(userId);
+      }
       if (result.reason === 'blocked_by_user') {
         return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
       }
       return send(chatId, '😔 Xabar yetkazilmadi: bu foydalanuvchi botni bloklagan.');
     }
 
-    await removeMessage(chatId, user.pendingPromptMessageId);
-    await clearPending(userId);
+    // "Xabar yozing" oynasini yoki shu odam bo'yicha oldingi tasdiqni olib tashlaydi
+    if (user.pendingExpiresAt == null || user.pendingRecipientId === targetId) {
+      await removeMessage(chatId, user.pendingPromptMessageId);
+    }
 
-    await send(chatId, isReply ? '✅ Javobingiz yuborildi!' : '✅ Xabaringiz yuborildi!', {
-      reply_markup: {
-        inline_keyboard: [[{ text: '✉️ Yana xabar yuborish', callback_data: `a:${result.msgId}` }]],
-      },
+    const done = await send(chatId,
+      (isReply ? '✅ Javobingiz yuborildi!' : '✅ Xabaringiz yuborildi!') +
+      `\n\nYana yozsangiz, ${SESSION_MINUTES} daqiqa ichida shu odamga boradi.`,
+      { reply_markup: sentKeyboard(result.msgId) });
+
+    await addLink(chatId, done.message_id, result.msgId);
+    await setPending(userId, {
+      recipientId: targetId,
+      isReply,
+      promptMessageId: done.message_id,
+      expiresAt: nowSec() + SESSION_MINUTES * 60,
     });
   } catch (error) {
     console.error('Message handler error:', error?.description || error?.message || error);

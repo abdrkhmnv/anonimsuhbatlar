@@ -8,7 +8,10 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 
 - Shaxsiy havola va "🔗 Ulashish" tugmasi
 - Matn, rasm, video, GIF, stiker, ovozli, video xabar, audio, fayl, so‘rovnoma, joylashuv va boshqalar
-- "↩️ Javob berish" — anonim suhbatni davom ettirish
+- "↩️ Javob berish" yoki xabarni surib yozish — anonim suhbatni davom ettirish; javob asl xabarga bog‘lanib boradi
+- Xabar yuborilgach, 10 daqiqa ichida yozilganlar ham shu odamga boradi ("✅ Tugatish" bilan yopiladi).
+  Boshqa odamdan xabar kelsa, oyna o‘zi yopiladi
+- Albom (bir nechta rasm/video) to‘liq yetkaziladi (qismlari ketma-ket boradi)
 - "🚫 Bloklash" / "🔓 Blokdan chiqarish" — keraksiz yuboruvchini to‘sish
 - Havola egasining ismi ko‘rinadi, **yuboruvchi hech qayerda ko‘rinmaydi** (tugmalarda faqat xabar raqami turadi)
 - Bot guruhlarda javob bermaydi, faqat shaxsiy chatda ishlaydi
@@ -41,6 +44,7 @@ tgcloud/
   lib/config.js              — admin ID va sozlamalar (faqat shu yerda!)
   lib/ui.js                  — xabar yuborish, premium emoji, sana/son formatlash
   lib/users.js               — foydalanuvchilar va bloklar
+  lib/threads.js             — surib javob berish va albomlar
   lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish
   lib/admin.js               — statistika, admin panel, e'lon, tekshiruv
   handlers/message.js        — kelgan xabarlar

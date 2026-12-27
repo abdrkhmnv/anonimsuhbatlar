@@ -5,8 +5,9 @@ import {
   send, removeMessage, botUsername, customEmojiEntities, isUnreachableError,
 } from './ui.js';
 import {
-  getUser, setPending, clearPending, isBlockedBy, countBlocks, setBotBlocked,
+  getUser, setPending, clearPending, isBlockedBy, countBlocks, setBotBlocked, closeSession,
 } from './users.js';
+import { addLink } from './threads.js';
 
 // ---------- Bosh sahifa ----------
 
@@ -14,7 +15,8 @@ export async function showHome(chatId, userId, warning = false) {
   const user = await getUser(userId);
   if (!user) return;
 
-  await removeMessage(chatId, user.pendingPromptMessageId);
+  // "Yuborildi" tasdig'i chatda qoladi, faqat "xabar yozing" oynasi o'chadi
+  if (user.pendingExpiresAt == null) await removeMessage(chatId, user.pendingPromptMessageId);
   await clearPending(userId);
 
   const link = `https://t.me/${await botUsername()}?start=${user.publicCode}`;
@@ -41,9 +43,11 @@ export async function showHome(chatId, userId, warning = false) {
 
 // ---------- "Xabar yozing" oynasi ----------
 
-export async function showPrompt(chatId, userId, targetId, { isReply = false, targetName = null } = {}) {
+export async function showPrompt(chatId, userId, targetId, {
+  isReply = false, targetName = null, quoteId = null,
+} = {}) {
   const user = await getUser(userId);
-  if (user?.pendingPromptMessageId) await removeMessage(chatId, user.pendingPromptMessageId);
+  if (user?.pendingExpiresAt == null) await removeMessage(chatId, user?.pendingPromptMessageId);
 
   let text;
   if (isReply) {
@@ -65,6 +69,7 @@ export async function showPrompt(chatId, userId, targetId, { isReply = false, ta
     recipientId: targetId,
     isReply,
     promptMessageId: prompt.message_id,
+    quoteId,
   });
 }
 
@@ -103,10 +108,19 @@ export function deliveredKeyboard(msgId, blocked = false) {
   };
 }
 
+// Yuboruvchiga chiqadigan "yuborildi" xabarining tugmalari
+export function sentKeyboard(msgId, open = true) {
+  const row = [{ text: '✉️ Yana xabar yuborish', callback_data: `a:${msgId}` }];
+  if (open) row.push({ text: '✅ Tugatish', callback_data: `end:${msgId}` });
+  return { inline_keyboard: [row] };
+}
+
 // ---------- Anonim xabarni yetkazish ----------
+// quoteId — qabul qiluvchi chatidagi qaysi xabarga javob ekani.
+// follower — albomning keyingi qismi (sarlavha va tugmalarsiz).
 // Natija: { ok: true, msgId } yoki { ok: false, reason: 'unsupported' | 'blocked_by_user' | 'bot_blocked' }
 
-export async function deliver({ message, senderId, targetId, isReply }) {
+export async function deliver({ message, senderId, targetId, isReply, quoteId = null, follower = false }) {
   const kind = kindOf(message);
   if (!kind) return { ok: false, reason: 'unsupported' };
 
@@ -122,30 +136,44 @@ export async function deliver({ message, senderId, targetId, isReply }) {
     createdAt: new Date(),
     kind,
     isReply: isReply ? 1 : 0,
+    senderMessageId: message.message_id,
   }).returning({ id: messages.id });
 
   const msgId = row.id;
   const markup = deliveredKeyboard(msgId);
   const header = isReply ? '↩️ Sizga javob keldi!\n\n' : '📨 Sizda yangi anonim xabar bor!\n\n';
   const headerEntities = customEmojiEntities(header);
+  // Asl xabar o'chirilgan bo'lsa ham yuboriladi
+  const quote = quoteId
+    ? { reply_parameters: { message_id: quoteId, allow_sending_without_reply: true } }
+    : {};
+
+  const sent = []; // qabul qiluvchi chatidagi xabar raqamlari, oxirgisi — asosiy
+  const copy = async (extra = {}) => {
+    const r = await api.copyMessage({
+      chat_id: targetId,
+      from_chat_id: senderId,
+      message_id: message.message_id,
+      ...extra,
+    });
+    sent.push(r?.message_id);
+  };
 
   // Sarlavha alohida xabar bo'lib ketadi, keyin asl xabar nusxasi (copyMessage
   // "kimdan yuborilgan" yozuvini ko'rsatmaydi).
   const sendSeparately = async () => {
-    await send(targetId, header.trim());
-    await api.copyMessage({
-      chat_id: targetId,
-      from_chat_id: senderId,
-      message_id: message.message_id,
-      reply_markup: markup,
-    });
+    const head = await send(targetId, header.trim(), quote);
+    sent.push(head?.message_id);
+    await copy({ reply_markup: markup });
   };
 
   try {
-    if (kind === 'text') {
+    if (follower) {
+      await copy();
+    } else if (kind === 'text') {
       const full = header + message.text;
       if (full.length <= 4096) {
-        await api.sendMessage({
+        const r = await api.sendMessage({
           chat_id: targetId,
           text: full,
           entities: [
@@ -153,23 +181,23 @@ export async function deliver({ message, senderId, targetId, isReply }) {
             ...(message.entities || []).map((e) => ({ ...e, offset: e.offset + header.length })),
           ],
           reply_markup: markup,
+          ...quote,
         });
+        sent.push(r?.message_id);
       } else {
         await sendSeparately();
       }
     } else if (CAPTION_KINDS.has(kind)) {
       const caption = header + (message.caption || '');
       if (caption.length <= 1024) {
-        await api.copyMessage({
-          chat_id: targetId,
-          from_chat_id: senderId,
-          message_id: message.message_id,
+        await copy({
           caption,
           caption_entities: [
             ...headerEntities,
             ...(message.caption_entities || []).map((e) => ({ ...e, offset: e.offset + header.length })),
           ],
           reply_markup: markup,
+          ...quote,
         });
       } else {
         await sendSeparately();
@@ -185,6 +213,14 @@ export async function deliver({ message, senderId, targetId, isReply }) {
     }
     throw e;
   }
+
+  await db.update(messages)
+    .set({ deliveredMessageId: sent[sent.length - 1] ?? null })
+    .where(eq(messages.id, msgId))
+    .run();
+  for (const id of sent) await addLink(targetId, id, msgId);
+  await addLink(senderId, message.message_id, msgId);
+  await closeSession(targetId, senderId);
 
   return { ok: true, msgId };
 }
