@@ -6,6 +6,8 @@ import {
   send, edit, fmt, fmtDate, nowSec, sleep, isUnreachableError, toSec,
 } from './ui.js';
 import { setBotBlocked } from './users.js';
+import { listChannels } from './subscription.js';
+import { bannedList } from './moderation.js';
 
 const DAY = 86400;
 
@@ -76,11 +78,26 @@ export async function collectStats() {
   const b = await db.get('SELECT count(*) AS total, count(DISTINCT blocker_id) AS blockers FROM blocks');
   const last = await db.get('SELECT * FROM broadcasts ORDER BY id DESC LIMIT 1');
 
-  return { u: u || {}, m: m || {}, b: b || {}, last };
+  const s = await db.get(`
+    SELECT
+      (SELECT count(*) FROM reports WHERE status = 'new') AS new_reports,
+      (SELECT count(*) FROM users WHERE banned = 1) AS banned,
+      (SELECT count(*) FROM users WHERE paused = 1) AS paused,
+      count(*) AS referred,
+      sum(CASE WHEN ${TS('created_at')} >= :today THEN 1 ELSE 0 END) AS referred_today,
+      sum(CASE WHEN ${TS('created_at')} >= :week THEN 1 ELSE 0 END) AS referred_week
+    FROM users WHERE referred_by IS NOT NULL`, { ':today': p[':today'], ':week': p[':week'] });
+  const top = await db.all(
+    `SELECT r.first_name AS name, count(*) AS n FROM users u
+     JOIN users r ON r.tg_id = u.referred_by
+     GROUP BY u.referred_by ORDER BY n DESC LIMIT 5`,
+  );
+
+  return { u: u || {}, m: m || {}, b: b || {}, s: s || {}, top, last };
 }
 
 export async function panelText() {
-  const { u, m, b, last } = await collectStats();
+  const { u, m, b, s, top, last } = await collectStats();
   const total = num(u.total);
   const blocked = num(u.blocked);
   const alive = total - blocked;
@@ -123,6 +140,20 @@ export async function panelText() {
     '🚫 FOYDALANUVCHILAR O‘RTASIDAGI BLOKLAR\n' +
     `└ ${fmt(b.total)} ta blok (${fmt(b.blockers)} kishi bloklagan)\n\n`;
 
+  text +=
+    '🚩 MODERATSIYA\n' +
+    `├ Yangi shikoyatlar: ${fmt(s.new_reports)}\n` +
+    `├ Ban qilinganlar: ${fmt(s.banned)}\n` +
+    `└ Qabulni to‘xtatganlar: ${fmt(s.paused)}\n\n` +
+    '🔗 HAVOLA ORQALI QO‘SHILGANLAR\n' +
+    `├ Bugun: ${fmt(s.referred_today)}\n` +
+    `├ Oxirgi 7 kun: ${fmt(s.referred_week)}\n` +
+    `└ Jami: ${fmt(s.referred)}\n` +
+    (top.length
+      ? `Eng faol taklif qiluvchilar:\n${top.map((r, i) => `${i + 1}. ${String(r.name || '—').slice(0, 30)} — ${fmt(r.n)}`).join('\n')}\n`
+      : '') +
+    '\n';
+
   if (last) {
     const statusText = {
       running: '⏳ davom etmoqda',
@@ -145,6 +176,11 @@ export const panelKeyboard = {
   inline_keyboard: [
     [{ text: '🔄 Yangilash', callback_data: 'adm:home' }],
     [{ text: '🔍 Bloklaganlarni tekshirish', callback_data: 'adm:chk:0:0:0' }],
+    [
+      { text: '🚩 Shikoyatlar', callback_data: 'adm:reports' },
+      { text: '⛔ Banlanganlar', callback_data: 'adm:banned' },
+    ],
+    [{ text: '📣 Majburiy obuna', callback_data: 'adm:ch' }],
     [{ text: '📢 Ommaviy e’lon yuborish', callback_data: 'bc:start' }],
     [{ text: 'ℹ️ Yordam', callback_data: 'adm:help' }],
   ],
@@ -153,6 +189,51 @@ export const panelKeyboard = {
 const backKeyboard = {
   inline_keyboard: [[{ text: '⬅️ Admin panelga qaytish', callback_data: 'adm:home' }]],
 };
+
+async function channelsView() {
+  const list = await listChannels();
+  return {
+    text: '📣 MAJBURIY OBUNA\n\n' + (list.length
+      ? `Foydalanuvchilar shu kanallarga obuna bo‘lishi shart:\n${list.map((c) => `• ${c.username}`).join('\n')}`
+      : 'Hozircha o‘chiq — kanal qo‘shilmagan.'),
+    reply_markup: {
+      inline_keyboard: [
+        ...list.map((c) => [{ text: `🗑 ${c.username}`, callback_data: `adm:chdel:${c.id}` }]),
+        [{ text: '➕ Kanal qo‘shish', callback_data: 'adm:chadd' }],
+        ...backKeyboard.inline_keyboard,
+      ],
+    },
+  };
+}
+
+export async function sendChannels(chatId) {
+  const v = await channelsView();
+  return send(chatId, v.text, { reply_markup: v.reply_markup });
+}
+
+export async function editChannels(chatId, messageId) {
+  const v = await channelsView();
+  return edit(chatId, messageId, v.text, { reply_markup: v.reply_markup });
+}
+
+export async function editBanned(chatId, messageId) {
+  const list = await bannedList();
+  return edit(chatId, messageId,
+    '⛔ BANLANGANLAR\n\n' + (list.length
+      ? 'Banni olib tashlash uchun tugmani bosing.'
+      : 'Hozircha hech kim yo‘q.'),
+    {
+      reply_markup: {
+        inline_keyboard: [
+          ...list.map((r) => [{
+            text: `🔓 Shikoyat #${r.report_id} (${r.n} ta)`,
+            callback_data: `adm:unban:${r.report_id}`,
+          }]),
+          ...backKeyboard.inline_keyboard,
+        ],
+      },
+    });
+}
 
 export async function sendPanel(chatId) {
   return send(chatId, await panelText(), { reply_markup: panelKeyboard });
@@ -175,6 +256,9 @@ export const HELP_TEXT =
   '📢 Ommaviy e’lon — botni bloklamagan barcha foydalanuvchilarga xabar yuboradi. ' +
   'Matn, rasm, video, GIF, stiker, audio, ovozli xabar bo‘lishi mumkin. Avval ko‘rib ' +
   'chiqasiz, keyin tasdiqlaysiz.\n\n' +
+  '🚩 Shikoyatlar — ko‘rilmagan shikoyatlar; har birini «Ban» yoki «Rad etish» bilan yoping.\n' +
+  '⛔ Banlanganlar — banni olib tashlash.\n' +
+  '📣 Majburiy obuna — kanal qo‘shish yoki olib tashlash (bot kanalda admin bo‘lishi kerak).\n\n' +
   'STATISTIKA NIMANI BILDIRADI\n' +
   '• Botni bloklagan — botni bloklagan yoki akkauntini o‘chirgan foydalanuvchilar. ' +
   'Bot bloklanishi bilan avtomatik qayd etiladi. Foydalanuvchi qayta /start bossa, ' +

@@ -4,18 +4,19 @@ import { messages } from '../schema.js';
 import { isAdmin } from '../lib/config.js';
 import { send, edit, removeMessage } from '../lib/ui.js';
 import {
-  touchUser, getUser, addBlock, removeBlock, clearBlocks, isBlockedBy,
+  touchUser, getUser, setPaused, resetCode, clearPending, addBlock, removeBlock, clearBlocks, isBlockedBy,
 } from '../lib/users.js';
-import { showHome, showPrompt, deliveredKeyboard } from '../lib/flows.js';
+import { showHome, showPrompt, deliveredKeyboard, sentKeyboard } from '../lib/flows.js';
+import { openStart } from '../lib/flows.js';
+import { getMessage } from '../lib/threads.js';
+import { missingChannels, removeChannel } from '../lib/subscription.js';
+import {
+  createReport, newReports, sendReportCard, banByReport, rejectReport, unbanByReport,
+} from '../lib/moderation.js';
 import {
   editPanel, editHelp, runCheck, setSession, getSession, createBroadcast,
-  runBroadcast, stopBroadcast, progressText,
+  runBroadcast, stopBroadcast, progressText, editChannels, editBanned,
 } from '../lib/admin.js';
-
-async function getMessage(id) {
-  if (!Number.isSafeInteger(id) || id <= 0) return null;
-  return db.select().from(messages).where(eq(messages.id, id)).get();
-}
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
 // ikki foydalanuvchi orasida haqiqatan xabar bo'lganini tekshiradi.
@@ -64,6 +65,42 @@ export default async function handler(query) {
       if (action === 'help') {
         await answer();
         return editHelp(chatId, messageId);
+      }
+      if (action === 'reports') {
+        const list = await newReports();
+        await answer(list.length ? null : 'Yangi shikoyat yo‘q');
+        for (const report of list) await sendReportCard(chatId, report);
+        return;
+      }
+      if (action === 'ban' || action === 'rej') {
+        const id = Number(args[0]);
+        const result = action === 'ban' ? await banByReport(id) : await rejectReport(id);
+        await answer();
+        return edit(chatId, messageId, `🚩 Shikoyat #${id}\n${result}`);
+      }
+      if (action === 'banned') {
+        await answer();
+        return editBanned(chatId, messageId);
+      }
+      if (action === 'unban') {
+        await unbanByReport(Number(args[0]));
+        await answer('🔓 Ban olib tashlandi');
+        return editBanned(chatId, messageId);
+      }
+      if (action === 'ch') {
+        await answer();
+        return editChannels(chatId, messageId);
+      }
+      if (action === 'chadd') {
+        await setSession(userId, 2, null);
+        await answer();
+        return send(chatId,
+          'Avval botni kanalga admin qiling, so‘ng kanal @username’ini yuboring.\n\nBekor qilish: /cancel');
+      }
+      if (action === 'chdel') {
+        await removeChannel(Number(args[0]));
+        await answer('🗑 Olib tashlandi');
+        return editChannels(chatId, messageId);
       }
       if (action === 'chk') {
         await answer('🔍 Tekshirilmoqda, biroz kuting...');
@@ -136,6 +173,57 @@ export default async function handler(query) {
       return showHome(chatId, userId);
     }
 
+    // Majburiy obunani tekshirish: sub:<havola kodi yoki bo'sh>
+    if (cmd === 'sub') {
+      if ((await missingChannels(userId)).length) return answer('Hali obuna bo‘lmagansiz.', true);
+      await answer('✅ Rahmat!');
+      await removeMessage(chatId, messageId);
+      // Yozilayotgan xabar bo'lsa, oyna o'z holicha qoladi
+      if (!sub && (await getUser(userId))?.pendingRecipientId) {
+        return send(chatId, '✅ Endi xabaringizni qayta yuboring.');
+      }
+      return openStart(chatId, userId, sub || undefined);
+    }
+
+    // Pauza: ps:1 — to'xtatish, ps:0 — yoqish
+    if (cmd === 'ps') {
+      await setPaused(userId, sub === '1');
+      await answer(sub === '1' ? '⏸ To‘xtatildi' : '▶️ Yoqildi');
+      await removeMessage(chatId, messageId);
+      return showHome(chatId, userId);
+    }
+
+    // Yangi havola: nl:ask → nl:yes | nl:no
+    if (cmd === 'nl') {
+      await answer();
+      if (sub === 'ask') {
+        return edit(chatId, messageId,
+          '♻️ Havola yangilansinmi?\n\nEski havola ishlamay qoladi. Siz bilan yozishib ' +
+          'bo‘lganlar javob yoza oladi — kerak bo‘lsa, ularni bloklang.',
+          {
+            reply_markup: {
+              inline_keyboard: [[
+                { text: '✅ Ha, yangilash', callback_data: 'nl:yes' },
+                { text: '❌ Yo‘q', callback_data: 'nl:no' },
+              ]],
+            },
+          });
+      }
+      if (sub === 'yes') await resetCode(userId);
+      await removeMessage(chatId, messageId);
+      return showHome(chatId, userId);
+    }
+
+    // Shikoyat: rp:<xabar raqami> — faqat xabarni olgan odam
+    if (cmd === 'rp') {
+      const msg = await getMessage(Number(sub));
+      if (!msg || msg.recipientId !== userId) return answer('⚠️ Xabar topilmadi.', true);
+      const fresh = await createReport(msg, userId);
+      return answer(fresh
+        ? '🚩 Shikoyat adminga yuborildi. Yozmasligini istasangiz, «Bloklash»ni bosing.'
+        : 'Bu xabar ustidan allaqachon shikoyat qilgansiz.', true);
+    }
+
     // Javob berish: r:<xabar raqami> — faqat xabarni olgan odam bosa oladi
     if (cmd === 'r') {
       const msg = await getMessage(Number(sub));
@@ -144,7 +232,7 @@ export default async function handler(query) {
         return answer('🚫 Bu foydalanuvchi sizdan xabar qabul qilmaydi.', true);
       }
       await answer();
-      return showPrompt(chatId, userId, msg.senderId, { isReply: true });
+      return showPrompt(chatId, userId, msg.senderId, { isReply: true, quoteId: msg.senderMessageId });
     }
 
     // Yana yuborish: a:<xabar raqami> — faqat yuboruvchi bosa oladi
@@ -159,6 +247,21 @@ export default async function handler(query) {
         isReply: Number(msg.isReply) === 1,
         targetName: Number(msg.isReply) === 1 ? null : (target.firstName || 'Foydalanuvchi'),
       });
+    }
+
+    // Suhbat oynasini yopish: end:<xabar raqami>
+    if (cmd === 'end') {
+      const user = await getUser(userId);
+      if (user?.pendingPromptMessageId === messageId) await clearPending(userId);
+      await answer('✅ Suhbat yakunlandi');
+      try {
+        await api.editMessageReplyMarkup({
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: sentKeyboard(Number(sub), false),
+        });
+      } catch (_) {}
+      return;
     }
 
     // Bloklash / blokdan chiqarish: b:<xabar raqami>, u:<xabar raqami>

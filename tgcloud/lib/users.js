@@ -30,7 +30,7 @@ export async function touchUser(from) {
       blockedBotAt: null,
       lastActiveAt: now,
     }).onConflictDoNothing({ target: users.tgId }).run();
-    return getUser(from.id);
+    return { ...(await getUser(from.id)), isNew: true };
   }
 
   const patch = { firstName: name, lastActiveAt: now };
@@ -57,12 +57,16 @@ export async function setBotBlocked(id, blocked, when = new Date()) {
   }
 }
 
-export async function setPending(id, { recipientId = null, isReply = false, promptMessageId = null } = {}) {
+export async function setPending(id, {
+  recipientId = null, isReply = false, promptMessageId = null, expiresAt = null, quoteId = null,
+} = {}) {
   await db.update(users)
     .set({
       pendingRecipientId: recipientId,
       pendingReplyTo: recipientId && isReply ? 1 : null,
       pendingPromptMessageId: promptMessageId,
+      pendingExpiresAt: expiresAt,
+      pendingQuoteId: quoteId,
     })
     .where(eq(users.tgId, id))
     .run();
@@ -70,6 +74,33 @@ export async function setPending(id, { recipientId = null, isReply = false, prom
 
 export async function clearPending(id) {
   return setPending(id);
+}
+
+// Boshqa odamdan xabar kelsa, ochiq suhbat oynasi yopiladi — aks holda yangi xabarga
+// yozilmoqchi bo'lgan javob oldingi odamga ketib qolishi mumkin.
+export async function closeSession(id, incomingFromId) {
+  await db.run(
+    `UPDATE users SET pending_expires_at = 0
+     WHERE tg_id = :id AND pending_expires_at IS NOT NULL AND pending_recipient_id <> :from`,
+    { ':id': id, ':from': incomingFromId },
+  );
+}
+
+export async function setPaused(id, paused) {
+  await db.update(users).set({ paused: paused ? 1 : 0 }).where(eq(users.tgId, id)).run();
+}
+
+// Eski havola ishlamay qoladi
+export async function resetCode(id) {
+  await db.update(users).set({ publicCode: newCode(id) }).where(eq(users.tgId, id)).run();
+}
+
+export async function getUserByCode(code) {
+  return db.select().from(users).where(eq(users.publicCode, code)).get();
+}
+
+export async function setReferrer(id, referrerId) {
+  await db.update(users).set({ referredBy: referrerId }).where(eq(users.tgId, id)).run();
 }
 
 // ---- Foydalanuvchilar o'rtasidagi bloklar ----
