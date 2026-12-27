@@ -1,5 +1,6 @@
 import { api, db } from 'sdk';
 import { eq } from 'sdk/db';
+import * as sdk from 'sdk';
 import { broadcasts, broadcastSessions } from '../schema.js';
 import { RUN_BUDGET_MS, BATCH_SIZE, TZ_OFFSET_SEC } from './config.js';
 import {
@@ -237,12 +238,24 @@ export async function editBanned(chatId, messageId) {
     });
 }
 
+// Tugamagan e'lon bo'lsa, uni panelning o'zidan davom ettirish mumkin
+async function panelMarkup() {
+  const last = await db.get('SELECT id, status FROM broadcasts ORDER BY id DESC LIMIT 1');
+  if (last?.status !== 'running') return panelKeyboard;
+  return {
+    inline_keyboard: [
+      [{ text: '▶️ E’lonni davom ettirish', callback_data: `bc:cont:${last.id}` }],
+      ...panelKeyboard.inline_keyboard,
+    ],
+  };
+}
+
 export async function sendPanel(chatId) {
-  return send(chatId, await panelText(), { reply_markup: panelKeyboard });
+  return send(chatId, await panelText(), { reply_markup: await panelMarkup() });
 }
 
 export async function editPanel(chatId, messageId) {
-  return edit(chatId, messageId, await panelText(), { reply_markup: panelKeyboard });
+  return edit(chatId, messageId, await panelText(), { reply_markup: await panelMarkup() });
 }
 
 export const HELP_TEXT =
@@ -400,14 +413,15 @@ function progressText(b, finished) {
     `✅ Yetkazildi: ${fmt(b.sent)}\n` +
     `⛔ Bloklagan: ${fmt(b.blocked)}\n` +
     `❌ Xatolik: ${fmt(b.failed)}\n\n` +
-    'Davom ettirish uchun tugmani bosing.';
+    'O‘zi davom etadi. To‘xtab qolsa, “Davom ettirish”ni bosing.';
 }
 
 async function copyTo(b, tgId) {
   return api.copyMessage({ chat_id: tgId, from_chat_id: b.from_chat_id, message_id: b.message_id });
 }
 
-// Bir bosishda RUN_BUDGET_MS davomida yuboradi; tugamasa "Davom ettirish" tugmasini qo'yadi.
+// Bir ishga tushishda RUN_BUDGET_MS davomida yuboradi; tugamasa o'zini fon vazifasi sifatida
+// navbatga qo'yadi. Vazifa ishlamay qolsa, "Davom ettirish" tugmasi zaxira bo'lib qoladi.
 export async function runBroadcast(broadcastId, chatId, messageId) {
   const now = nowSec();
   // Qulf: bir vaqtda ikki marta ishga tushib, ikki marta yubormasligi uchun
@@ -497,7 +511,15 @@ export async function runBroadcast(broadcastId, chatId, messageId) {
       ],
     };
 
-  return edit(chatId, messageId, progressText(b, finished), { reply_markup: keyboard });
+  const shown = await edit(chatId, messageId, progressText(b, finished), { reply_markup: keyboard });
+  if (!finished) {
+    try {
+      await sdk.tasks.enqueue('broadcast', { id: broadcastId, chatId, messageId });
+    } catch (e) {
+      console.error('broadcast enqueue', e?.description || e?.message || e);
+    }
+  }
+  return shown;
 }
 
 export async function stopBroadcast(broadcastId) {
