@@ -8,7 +8,7 @@ import { loadEmoji } from './emoji.js';
 import { edit, botUsername } from './ui.js';
 
 const TITLE = 'Anonim Suhbatlar';
-const setName = async () => `anonim_suhbat_by_${await botUsername()}`;
+const setName = async () => `anonim_minimal_by_${await botUsername()}`;
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -47,6 +47,7 @@ async function installEmoji() {
       name,
       title: TITLE,
       sticker_type: 'custom_emoji',
+      needs_repainting: true, // Telegram emojini matn rangiga bo'yaydi
       stickers: EMOJI.map(([emoji, data], i) => ({
         sticker: new InputFile(decode(data), `e${i}.tgs`, { type: 'application/x-tgsticker' }),
         format: 'animated',
