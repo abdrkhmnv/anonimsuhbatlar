@@ -183,6 +183,7 @@ export const panelKeyboard = {
     ],
     [{ text: '📣 Majburiy obuna', callback_data: 'adm:ch' }],
     [{ text: '💎 Premium sotuvlar', callback_data: 'adm:prem' }],
+    [{ text: '🎁 Sovg‘alar', callback_data: 'adm:gifts' }],
     [{ text: '🎉 Logo va emojilar', callback_data: 'adm:brand' }],
     [{ text: '📢 Ommaviy e’lon yuborish', callback_data: 'bc:start' }],
     [{ text: 'ℹ️ Yordam', callback_data: 'adm:help' }],

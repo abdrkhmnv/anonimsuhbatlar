@@ -48,7 +48,10 @@ export async function showHome(chatId, userId, warning = false) {
     ? { text: '▶️ Xabar qabul qilishni yoqish', callback_data: 'ps:0' }
     : { text: '⏸ Xabar qabul qilishni to‘xtatish', callback_data: 'ps:1' }]);
   keyboard.push([{ text: '♻️ Havolani yangilash', callback_data: 'nl:ask' }]);
-  keyboard.push([{ text: '💎 Premium', callback_data: 'pm:home' }]);
+  keyboard.push([
+    { text: '💎 Premium', callback_data: 'pm:home' },
+    { text: '🎁 To‘plamim', callback_data: 'g:my:1' },
+  ]);
 
   const blockedCount = await countBlocks(userId);
   if (blockedCount > 0) {
@@ -168,7 +171,7 @@ export function deliveredKeyboard(msgId, blocked = false) {
 export function sentKeyboard(msgId, open = true) {
   const row = [{ text: '✉️ Yana xabar yuborish', callback_data: `a:${msgId}` }];
   if (open) row.push({ text: '✅ Tugatish', callback_data: `end:${msgId}` });
-  return { inline_keyboard: [row] };
+  return { inline_keyboard: [row, [{ text: '🎁 Sovg‘a yuborish', callback_data: `g:list:${msgId}` }]] };
 }
 
 async function refusal(senderId, targetId, isReply) {

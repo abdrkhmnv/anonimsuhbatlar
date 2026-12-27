@@ -28,6 +28,10 @@ import { logAdmin } from '../lib/audit.js';
 import {
   isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile, showBuyers, showBlockers, sendPaymentsFile,
 } from '../lib/report.js';
+import {
+  sendCatalog, sendGiftInvoice, showCollection, showGift, askTransfer, transfer,
+  editGiftAdmin, previewGift, confirmGiftRefund, refundGift,
+} from '../lib/gifts.js';
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
 // ikki foydalanuvchi orasida haqiqatan xabar bo'lganini tekshiradi.
@@ -176,6 +180,22 @@ export default async function handler(query) {
         await answer(result, true);
         return editSales(chatId, messageId);
       }
+      if (action === 'gifts') {
+        await answer();
+        return editGiftAdmin(chatId, messageId);
+      }
+      if (action === 'gp') {
+        await answer('⏳ Yuborilyapti…');
+        return previewGift(chatId, args[0]);
+      }
+      if (action === 'grfask') {
+        await answer();
+        return confirmGiftRefund(chatId, messageId, Number(args[0]));
+      }
+      if (action === 'grf') {
+        await answer(await refundGift(userId, Number(args[0])), true);
+        return editGiftAdmin(chatId, messageId);
+      }
       if (action === 'chk') {
         await answer('🔍 Tekshirilmoqda, biroz kuting...');
         await edit(chatId, messageId, '🔍 Tekshirilmoqda, biroz kuting...');
@@ -282,6 +302,26 @@ export default async function handler(query) {
         await setInput(userId, 'link');
         return send(chatId,
           '✏️ Havola nomini yuboring: 4–32 ta lotin harfi, raqam yoki _.\nMasalan: ayubxon_insta\n\nBekor qilish: /cancel');
+      }
+      return null;
+    }
+
+    // Sovg'alar
+    if (cmd === 'g') {
+      await answer();
+      if (sub === 'list') return sendCatalog(chatId, userId, Number(args[0]));
+      if (sub === 'buy') return sendGiftInvoice(chatId, userId, args[0], Number(args[1]));
+      if (sub === 'my') {
+        if ((await getUser(userId))?.inputMode) await clearPending(userId);
+        // Sovg'a kartasi chatda qoladi, ro'yxat ichida sahifalash esa joyida yangilanadi
+        const inList = query.message?.text?.includes('TO‘PLAMIM');
+        return showCollection(chatId, userId, Number(args[0]), inList ? messageId : null);
+      }
+      if (sub === 'v') return showGift(chatId, userId, Number(args[0]));
+      if (sub === 'tr') return askTransfer(chatId, userId, Number(args[0]));
+      if (sub === 'mv') {
+        await removeMessage(chatId, messageId); // ikki marta bosilmasin
+        return transfer(chatId, userId, Number(args[0]), args[1]);
       }
       return null;
     }
