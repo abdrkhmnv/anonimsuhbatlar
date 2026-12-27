@@ -1,17 +1,21 @@
-import { db } from 'sdk';
+import * as sdk from 'sdk';
+import { api, db } from 'sdk';
 import { eq } from 'sdk/db';
 import { messages } from '../schema.js';
 import {
-  send, removeMessage, botUsername, customEmojiEntities, isUnreachableError,
+  send, removeMessage, botUsername, customEmojiEntities, isUnreachableError, nowSec,
 } from './ui.js';
 import { tg, loadEmoji } from './emoji.js';
 import {
   getUser, setPending, clearPending, isBlockedBy, countBlocks, setBotBlocked, closeSession,
 } from './users.js';
 import { isPremium } from './plans.js';
-import { resolveCode, countVisit } from './premium.js';
+import { resolveCode, countVisit, countMessage } from './premium.js';
 import { missingChannels, showSubscribe } from './subscription.js';
-import { addLink } from './threads.js';
+import { addLink, takeParts } from './threads.js';
+import { SESSION_MINUTES } from './config.js';
+
+const ALBUM_DELAY_SEC = 2; // albomning hamma qismi kelib bo'lishi uchun
 
 // ---------- Bosh sahifa ----------
 
@@ -169,6 +173,14 @@ export function sentKeyboard(msgId, open = true) {
   return { inline_keyboard: [row] };
 }
 
+async function refusal(senderId, targetId, isReply) {
+  if (Number((await getUser(senderId))?.banned) === 1) return 'banned';
+  // Pauza faqat yangi xabarlarga: o'zi yozgan odamdan javob kelaveradi
+  if (!isReply && Number((await getUser(targetId))?.paused) === 1) return 'paused';
+  if (await isBlockedBy(targetId, senderId)) return 'blocked_by_user';
+  return null;
+}
+
 // ---------- Anonim xabarni yetkazish ----------
 // quoteId — qabul qiluvchi chatidagi qaysi xabarga javob ekani.
 // follower — albomning keyingi qismi (sarlavhasiz).
@@ -178,12 +190,8 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
   const kind = kindOf(message);
   if (!kind) return { ok: false, reason: 'unsupported' };
 
-  if (Number((await getUser(senderId))?.banned) === 1) return { ok: false, reason: 'banned' };
-  // Pauza faqat yangi xabarlarga: o'zi yozgan odamdan javob kelaveradi
-  if (!isReply && Number((await getUser(targetId))?.paused) === 1) return { ok: false, reason: 'paused' };
-  if (await isBlockedBy(targetId, senderId)) {
-    return { ok: false, reason: 'blocked_by_user' };
-  }
+  const reason = await refusal(senderId, targetId, isReply);
+  if (reason) return { ok: false, reason };
 
   const saved = message.text || `[${kind}] ${message.caption || ''}`.trim();
   const [row] = await db.insert(messages).values({
@@ -281,4 +289,121 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
   await closeSession(targetId, senderId);
 
   return { ok: true, msgId };
+}
+
+// ---------- Albom ----------
+// Har bir rasm/video alohida yangilanish bo'lib keladi. Birinchisi 'album' vazifasini navbatga
+// qo'yadi, vazifa yig'ilgan qismlarni copyMessages bilan bitta albom qilib yuboradi.
+
+async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts }) {
+  const reason = await refusal(senderId, targetId, isReply);
+  if (reason) return { ok: false, reason };
+
+  const ids = parts.map((p) => p.messageId);
+  const { kind } = parts[0];
+  const caption = parts.find((p) => p.caption)?.caption || '';
+  const [row] = await db.insert(messages).values({
+    senderId,
+    recipientId: targetId,
+    text: `[${kind}] ${caption}`.trim(),
+    createdAt: new Date(),
+    kind,
+    isReply: isReply ? 1 : 0,
+    senderMessageId: ids[0],
+    albumIds: JSON.stringify(ids),
+  }).returning({ id: messages.id });
+  const msgId = row.id;
+
+  let copies;
+  let head;
+  try {
+    // copyMessages albom ko'rinishini va sarlavhani saqlaydi, "kimdan" yozuvi chiqmaydi
+    copies = (await api.copyMessages({ chat_id: targetId, from_chat_id: senderId, message_ids: ids }))
+      .map((c) => c.message_id);
+    // Albomga tugma qo'yib bo'lmaydi — tugmalar ostidagi alohida xabarda
+    head = await send(targetId, isReply ? '↩️ Sizga javob keldi!' : '📨 Sizda yangi anonim xabar bor!', {
+      reply_markup: deliveredKeyboard(msgId),
+      reply_parameters: { message_id: quoteId || copies[0], allow_sending_without_reply: true },
+    });
+  } catch (e) {
+    await db.delete(messages).where(eq(messages.id, msgId)).run();
+    if (isUnreachableError(e)) {
+      await setBotBlocked(targetId, true);
+      return { ok: false, reason: 'bot_blocked' };
+    }
+    throw e;
+  }
+
+  await db.update(messages).set({ deliveredMessageId: copies[0] ?? null }).where(eq(messages.id, msgId)).run();
+  for (const id of [...copies, head.message_id]) await addLink(targetId, id, msgId);
+  for (const id of ids) await addLink(senderId, id, msgId);
+  await closeSession(targetId, senderId);
+  return { ok: true, msgId };
+}
+
+export async function flushAlbum({ key, chatId, senderId, targetId, isReply, quoteId = null, via = null }) {
+  try {
+    const parts = await takeParts(key);
+    if (!parts.length) return null;
+    const result = await deliverAlbum({ senderId, targetId, isReply, quoteId, parts });
+    return await afterSend(chatId, senderId, result, { targetId, isReply, via });
+  } catch (e) {
+    console.error('album', e?.description || e?.message || e);
+    return send(chatId, '⚠️ Albom yuborilmadi. Qayta yuborib ko‘ring.');
+  }
+}
+
+export async function queueAlbum(input) {
+  try {
+    await sdk.tasks.enqueue('album', input, { delay: ALBUM_DELAY_SEC });
+  } catch (e) {
+    console.error('album enqueue', e?.description || e?.message || e);
+    await flushAlbum(input);
+  }
+}
+
+// ---------- Yuborgandan keyin yuboruvchiga javob ----------
+
+export async function afterSend(chatId, userId, result, { targetId, isReply, via = null }) {
+  const user = await getUser(userId);
+
+  if (!result.ok) {
+    if (result.reason === 'unsupported') {
+      return send(chatId,
+        '⚠️ Bu turdagi xabarni yuborib bo‘lmaydi.\n\n' +
+        'Matn, rasm, video, GIF, stiker, ovozli yoki video xabar yuboring.');
+    }
+    // Surib yozilgan bo'lsa, boshqa odam bilan ochiq suhbatga tegmaydi
+    if (targetId === user.pendingRecipientId) {
+      await removeMessage(chatId, user.pendingPromptMessageId);
+      await clearPending(userId);
+    }
+    if (result.reason === 'banned') return send(chatId, BANNED_TEXT);
+    if (result.reason === 'paused') return send(chatId, PAUSED_TEXT);
+    if (result.reason === 'blocked_by_user') {
+      return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
+    }
+    return send(chatId, '😔 Xabar yetkazilmadi: bu foydalanuvchi botni bloklagan.');
+  }
+
+  // "Xabar yozing" oynasini yoki shu odam bo'yicha oldingi tasdiqni olib tashlaydi
+  if (user.pendingExpiresAt == null || user.pendingRecipientId === targetId) {
+    await removeMessage(chatId, user.pendingPromptMessageId);
+  }
+
+  const done = await send(chatId,
+    (isReply ? '✅ Javobingiz yuborildi!' : '✅ Xabaringiz yuborildi!') +
+    `\n\nYana yozsangiz, ${SESSION_MINUTES} daqiqa ichida shu odamga boradi.`,
+    { reply_markup: sentKeyboard(result.msgId) });
+
+  if (via) await countMessage(via);
+  await addLink(chatId, done.message_id, result.msgId);
+  await setPending(userId, {
+    recipientId: targetId,
+    isReply,
+    promptMessageId: done.message_id,
+    expiresAt: nowSec() + SESSION_MINUTES * 60,
+    via,
+  });
+  return done;
 }

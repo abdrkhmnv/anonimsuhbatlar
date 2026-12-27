@@ -24,9 +24,9 @@ async function getReport(id) {
 export async function sendReportCard(adminId, report) {
   const msg = await getMessage(report.msgId);
   try {
-    await api.copyMessage({
-      chat_id: adminId, from_chat_id: report.senderId, message_id: msg.senderMessageId,
-    });
+    const source = { chat_id: adminId, from_chat_id: report.senderId };
+    if (msg.albumIds) await api.copyMessages({ ...source, message_ids: JSON.parse(msg.albumIds) });
+    else await api.copyMessage({ ...source, message_id: msg.senderMessageId });
   } catch (_) {
     await send(adminId, `Xabar: ${cut(msg?.text || '—', 3000)}`);
   }
