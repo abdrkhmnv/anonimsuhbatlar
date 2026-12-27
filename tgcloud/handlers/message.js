@@ -1,12 +1,16 @@
-import { db } from 'sdk';
-import { eq } from 'sdk/db';
-import { users } from '../schema.js';
 import { isAdmin, SESSION_MINUTES } from '../lib/config.js';
 import { send, removeMessage, fmt, nowSec } from '../lib/ui.js';
-import { touchUser, getUser, setPending, clearPending, isBlockedBy } from '../lib/users.js';
+import {
+  touchUser, getUser, getUserByCode, setReferrer, setPending, clearPending,
+} from '../lib/users.js';
 import { resolveSwipe, getAlbum, claimAlbum, addLink } from '../lib/threads.js';
-import { showHome, showPrompt, deliver, sentKeyboard } from '../lib/flows.js';
-import { sendPanel, getSession, setSession, aliveCount } from '../lib/admin.js';
+import {
+  showHome, openStart, deliver, sentKeyboard, BANNED_TEXT, PAUSED_TEXT,
+} from '../lib/flows.js';
+import { sendPanel, sendChannels, getSession, setSession, aliveCount } from '../lib/admin.js';
+import { missingChannels, showSubscribe, addChannel } from '../lib/subscription.js';
+import { tooFast } from '../lib/moderation.js';
+import { ensureBotProfile } from '../lib/profile.js';
 
 // Admin e'lon tayyorlayotgan bo'lsa — xabarni e'lon qoralamasi sifatida oladi.
 // true qaytarsa, xabar shu yerda ishlov berildi.
@@ -21,6 +25,21 @@ async function handleAdminBroadcastInput(message, text) {
   }
 
   const session = await getSession(adminId);
+
+  // 2 — majburiy obuna uchun kanal nomi kutilmoqda
+  if (Number(session?.active) === 2) {
+    if (text.startsWith('/')) {
+      await setSession(adminId, 0, null);
+      return false;
+    }
+    const result = await addChannel(text);
+    await send(chatId, result.text);
+    if (result.ok) {
+      await setSession(adminId, 0, null);
+      await sendChannels(chatId);
+    }
+    return true;
+  }
   if (Number(session?.active) !== 1) return false;
 
   if (text.startsWith('/')) {
@@ -47,6 +66,16 @@ async function handleAdminBroadcastInput(message, text) {
   return true;
 }
 
+const HELP =
+  'ℹ️ BOT QANDAY ISHLAYDI\n\n' +
+  '1. /start — shaxsiy havolangizni oling va uni ulashing.\n' +
+  '2. Havolani ochgan odam sizga anonim xabar yozadi: ismi sizga ko‘rsatilmaydi.\n' +
+  '3. Javob berish uchun «↩️ Javob berish»ni bosing yoki xabarni surib yozing.\n\n' +
+  '🚫 Bloklash — shu odam sizga boshqa yoza olmaydi.\n' +
+  '🚩 Shikoyat — haqorat yoki tahdid bo‘lsa, admin ko‘rib chiqadi.\n' +
+  '⏸ Pauza va ♻️ yangi havola — /start menyusida.\n' +
+  `✍️ Xabardan keyin ${SESSION_MINUTES} daqiqa ichida yozganlaringiz o‘sha odamga boradi.`;
+
 export default async function handler(message) {
   if (!message?.chat?.id || !message.from) return;
   if (message.chat.type !== 'private') return; // guruhlarda ishlamaydi
@@ -62,34 +91,21 @@ export default async function handler(message) {
 
     if (text === '/admin') {
       if (!isAdmin(userId)) return send(chatId, '⛔ Bu buyruq faqat admin uchun.');
+      await ensureBotProfile();
       return sendPanel(chatId);
     }
 
-    if (text === '/cancel') {
-      return showHome(chatId, userId);
-    }
+    if (text === '/cancel') return showHome(chatId, userId);
+    if (text === '/help') return send(chatId, HELP);
 
     const [command, code] = text.split(/\s+/);
     if (command === '/start') {
-      if (!code) return showHome(chatId, userId);
-
-      const recipient = await db.select().from(users).where(eq(users.publicCode, code)).get();
-      if (!recipient) {
-        await send(chatId, '⚠️ Bu havola yaroqsiz yoki eskirgan.');
-        return showHome(chatId, userId);
+      await ensureBotProfile();
+      if (user.isNew && code) {
+        const referrer = await getUserByCode(code);
+        if (referrer && referrer.tgId !== userId) await setReferrer(userId, referrer.tgId);
       }
-      if (recipient.tgId === userId) return showHome(chatId, userId, true);
-
-      if (await isBlockedBy(recipient.tgId, userId)) {
-        return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
-      }
-      if (Number(recipient.botBlocked) === 1) {
-        return send(chatId, '😔 Bu foydalanuvchi hozircha botdan foydalanmayapti — xabaringiz yetkazilmaydi.');
-      }
-
-      return showPrompt(chatId, userId, recipient.tgId, {
-        targetName: recipient.firstName || 'Foydalanuvchi',
-      });
+      return openStart(chatId, userId, code);
     }
 
     if (text.startsWith('/')) return showHome(chatId, userId);
@@ -109,15 +125,25 @@ export default async function handler(message) {
       };
     }
 
+    // Yuborishga to'sqinlik bormi: ban, majburiy obuna, spam limiti
+    let stop = null;
+    let missing = [];
+    if (route) {
+      if (Number(user.banned) === 1) stop = 'banned';
+      else if ((missing = await missingChannels(userId)).length) stop = 'subscribe';
+      else if (await tooFast(userId)) stop = 'rate';
+    }
+
     // Albom: faqat birinchi qism tasdiq yoki ogohlantirish chiqaradi
     if (message.media_group_id) {
       const key = `${userId}:${message.media_group_id}`;
       let album = await getAlbum(key);
-      if (!album && !(await claimAlbum(key, route?.targetId ?? 0, route?.isReply))) {
+      const claimTarget = stop ? 0 : route?.targetId ?? 0;
+      if (!album && !(await claimAlbum(key, claimTarget, route?.isReply))) {
         album = await getAlbum(key);
       }
       if (album) {
-        const target = swipe || (album.targetId
+        const target = (!stop && swipe) || (album.targetId
           ? { targetId: album.targetId, isReply: Number(album.isReply) === 1 }
           : null);
         if (target) {
@@ -135,6 +161,17 @@ export default async function handler(message) {
       return send(chatId,
         '⌛ Suhbat yopilgan, bu xabar yuborilmadi.\n\n' +
         'Kerakli xabarni surib javob yozing yoki «↩️ Javob berish» tugmasini bosing.');
+    }
+
+    if (stop === 'banned') {
+      await clearPending(userId);
+      return send(chatId, BANNED_TEXT);
+    }
+    if (stop === 'subscribe') {
+      return showSubscribe(chatId, missing, null, 'Xabaringiz yuborilmadi — obunadan keyin qayta yuboring.');
+    }
+    if (stop === 'rate') {
+      return send(chatId, '⏳ Juda tez yozyapsiz. Bir daqiqadan keyin qayta yuboring.');
     }
 
     const { targetId, isReply, quoteId } = route;
@@ -157,6 +194,8 @@ export default async function handler(message) {
         await removeMessage(chatId, user.pendingPromptMessageId);
         await clearPending(userId);
       }
+      if (result.reason === 'banned') return send(chatId, BANNED_TEXT);
+      if (result.reason === 'paused') return send(chatId, PAUSED_TEXT);
       if (result.reason === 'blocked_by_user') {
         return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
       }

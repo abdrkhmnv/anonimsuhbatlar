@@ -18,6 +18,10 @@ export const users = table('users', {
   // Keyingi xabar qabul qiluvchining qaysi xabariga javob bo'lib borishi
   pendingQuoteId: integer('pending_quote_id'),
 
+  banned: integer('banned').notNull().default(0), // admin shikoyat bo'yicha cheklagan
+  paused: integer('paused').notNull().default(0), // yangi anonim xabar qabul qilmaydi
+  referredBy: integer('referred_by'), // kimning havolasi orqali birinchi marta kirgan
+
   // Yangi: botni bloklaganlik holati
   botBlocked: integer('bot_blocked').notNull().default(0),
   blockedBotAt: integer('blocked_bot_at', { mode: 'timestamp' }), // null = sana noma'lum
@@ -66,6 +70,28 @@ export const albums = table('albums', {
   key: text('key').primaryKey(), // "<senderId>:<media_group_id>"
   targetId: integer('target_id').notNull(), // 0 = qabul qiluvchi yo'q
   isReply: integer('is_reply').notNull().default(0),
+});
+
+// Anonim xabar ustidan shikoyatlar
+export const reports = table('reports', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  msgId: integer('msg_id').notNull().unique(),
+  reporterId: integer('reporter_id').notNull(),
+  senderId: integer('sender_id').notNull(),
+  status: text('status').notNull().default('new'), // new | banned | rejected
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+});
+
+// Majburiy obuna kanallari (bo'sh bo'lsa — talab yo'q)
+export const channels = table('channels', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  username: text('username').notNull().unique(), // "@kanal"
+  title: text('title'),
+});
+
+export const settings = table('settings', {
+  key: text('key').primaryKey(),
+  value: text('value'),
 });
 
 // Admin e'lon tayyorlayotgan holat

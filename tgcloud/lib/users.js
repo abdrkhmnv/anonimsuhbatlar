@@ -30,7 +30,7 @@ export async function touchUser(from) {
       blockedBotAt: null,
       lastActiveAt: now,
     }).onConflictDoNothing({ target: users.tgId }).run();
-    return getUser(from.id);
+    return { ...(await getUser(from.id)), isNew: true };
   }
 
   const patch = { firstName: name, lastActiveAt: now };
@@ -84,6 +84,23 @@ export async function closeSession(id, incomingFromId) {
      WHERE tg_id = :id AND pending_expires_at IS NOT NULL AND pending_recipient_id <> :from`,
     { ':id': id, ':from': incomingFromId },
   );
+}
+
+export async function setPaused(id, paused) {
+  await db.update(users).set({ paused: paused ? 1 : 0 }).where(eq(users.tgId, id)).run();
+}
+
+// Eski havola ishlamay qoladi
+export async function resetCode(id) {
+  await db.update(users).set({ publicCode: newCode(id) }).where(eq(users.tgId, id)).run();
+}
+
+export async function getUserByCode(code) {
+  return db.select().from(users).where(eq(users.publicCode, code)).get();
+}
+
+export async function setReferrer(id, referrerId) {
+  await db.update(users).set({ referredBy: referrerId }).where(eq(users.tgId, id)).run();
 }
 
 // ---- Foydalanuvchilar o'rtasidagi bloklar ----

@@ -6,7 +6,9 @@ import {
 } from './ui.js';
 import {
   getUser, setPending, clearPending, isBlockedBy, countBlocks, setBotBlocked, closeSession,
+  getUserByCode,
 } from './users.js';
+import { missingChannels, showSubscribe } from './subscription.js';
 import { addLink } from './threads.js';
 
 // ---------- Bosh sahifa ----------
@@ -19,6 +21,9 @@ export async function showHome(chatId, userId, warning = false) {
   if (user.pendingExpiresAt == null) await removeMessage(chatId, user.pendingPromptMessageId);
   await clearPending(userId);
 
+  const missing = await missingChannels(userId);
+  if (missing.length) return showSubscribe(chatId, missing);
+
   const link = `https://t.me/${await botUsername()}?start=${user.publicCode}`;
   const text = warning
     ? `😅 O‘zingizga anonim xabar yubora olmaysiz!\n\n🔗 Havolangizni boshqalarga yuboring:\n${link}`
@@ -27,19 +32,57 @@ export async function showHome(chatId, userId, warning = false) {
       'Ushbu havolani Telegram ● Instagram ● TikTok yoki boshqa ijtimoiy tarmoqlardagi ' +
       'profilingizga joylang va anonim xabarlarni qabul qilishni boshlang 💬';
 
+  const paused = Number(user.paused) === 1;
   const keyboard = [[{
     text: '🔗 Ulashish',
     url: `https://t.me/share/url?url=${encodeURIComponent(link)}` +
       `&text=${encodeURIComponent('Menga anonim xabar yuboring! 💬')}`,
   }]];
+  keyboard.push([paused
+    ? { text: '▶️ Xabar qabul qilishni yoqish', callback_data: 'ps:0' }
+    : { text: '⏸ Xabar qabul qilishni to‘xtatish', callback_data: 'ps:1' }]);
+  keyboard.push([{ text: '♻️ Havolani yangilash', callback_data: 'nl:ask' }]);
 
   const blockedCount = await countBlocks(userId);
   if (blockedCount > 0) {
     keyboard.push([{ text: `🔓 Bloklarni tozalash (${blockedCount})`, callback_data: 'ub' }]);
   }
 
-  return send(chatId, text, { reply_markup: { inline_keyboard: keyboard } });
+  return send(chatId,
+    paused ? `⏸ Yangi anonim xabarlar qabul qilinmayapti.\n\n${text}` : text,
+    { reply_markup: { inline_keyboard: keyboard } });
 }
+
+// ---------- /start <kod> ----------
+
+export async function openStart(chatId, userId, code) {
+  const missing = await missingChannels(userId);
+  if (missing.length) return showSubscribe(chatId, missing, code);
+  if (!code) return showHome(chatId, userId);
+
+  const recipient = await getUserByCode(code);
+  if (!recipient) {
+    await send(chatId, '⚠️ Bu havola yaroqsiz yoki eskirgan.');
+    return showHome(chatId, userId);
+  }
+  if (recipient.tgId === userId) return showHome(chatId, userId, true);
+
+  if (Number((await getUser(userId))?.banned) === 1) return send(chatId, BANNED_TEXT);
+  if (Number(recipient.paused) === 1) return send(chatId, PAUSED_TEXT);
+  if (await isBlockedBy(recipient.tgId, userId)) {
+    return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
+  }
+  if (Number(recipient.botBlocked) === 1) {
+    return send(chatId, '😔 Bu foydalanuvchi hozircha botdan foydalanmayapti — xabaringiz yetkazilmaydi.');
+  }
+
+  return showPrompt(chatId, userId, recipient.tgId, {
+    targetName: recipient.firstName || 'Foydalanuvchi',
+  });
+}
+
+export const BANNED_TEXT = '⛔ Qoidabuzarlik sababli anonim xabar yuborishingiz cheklangan.';
+export const PAUSED_TEXT = '⏸ Bu foydalanuvchi hozir yangi anonim xabar qabul qilmayapti.';
 
 // ---------- "Xabar yozing" oynasi ----------
 
@@ -104,6 +147,8 @@ export function deliveredKeyboard(msgId, blocked = false) {
       blocked
         ? { text: '🔓 Blokdan chiqarish', callback_data: `u:${msgId}` }
         : { text: '🚫 Bloklash', callback_data: `b:${msgId}` },
+    ], [
+      { text: '🚩 Shikoyat qilish', callback_data: `rp:${msgId}` },
     ]],
   };
 }
@@ -117,13 +162,16 @@ export function sentKeyboard(msgId, open = true) {
 
 // ---------- Anonim xabarni yetkazish ----------
 // quoteId — qabul qiluvchi chatidagi qaysi xabarga javob ekani.
-// follower — albomning keyingi qismi (sarlavha va tugmalarsiz).
+// follower — albomning keyingi qismi (sarlavhasiz).
 // Natija: { ok: true, msgId } yoki { ok: false, reason: 'unsupported' | 'blocked_by_user' | 'bot_blocked' }
 
 export async function deliver({ message, senderId, targetId, isReply, quoteId = null, follower = false }) {
   const kind = kindOf(message);
   if (!kind) return { ok: false, reason: 'unsupported' };
 
+  if (Number((await getUser(senderId))?.banned) === 1) return { ok: false, reason: 'banned' };
+  // Pauza faqat yangi xabarlarga: o'zi yozgan odamdan javob kelaveradi
+  if (!isReply && Number((await getUser(targetId))?.paused) === 1) return { ok: false, reason: 'paused' };
   if (await isBlockedBy(targetId, senderId)) {
     return { ok: false, reason: 'blocked_by_user' };
   }
@@ -169,7 +217,7 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
 
   try {
     if (follower) {
-      await copy();
+      await copy({ reply_markup: markup });
     } else if (kind === 'text') {
       const full = header + message.text;
       if (full.length <= 4096) {

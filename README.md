@@ -13,6 +13,12 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
   Boshqa odamdan xabar kelsa, oyna o‘zi yopiladi
 - Albom (bir nechta rasm/video) to‘liq yetkaziladi (qismlari ketma-ket boradi)
 - "🚫 Bloklash" / "🔓 Blokdan chiqarish" — keraksiz yuboruvchini to‘sish
+- "🚩 Shikoyat qilish" — admin ko‘rib chiqadi va ban qiladi yoki rad etadi (yuboruvchi kimligi ko‘rsatilmaydi)
+- Xabar qabul qilishni to‘xtatib turish va havolani yangilash
+- Spam limiti: bir daqiqada ko‘pi bilan 20 ta xabar
+- Majburiy obuna (admin paneldan yoqiladi, faqat ochiq kanallar)
+- Buyruqlar menyusi, bot tavsifi va /help
+- Admin panelda havola orqali qo‘shilganlar statistikasi
 - Havola egasining ismi ko‘rinadi, **yuboruvchi hech qayerda ko‘rinmaydi** (tugmalarda faqat xabar raqami turadi)
 - Bot guruhlarda javob bermaydi, faqat shaxsiy chatda ishlaydi
 
@@ -45,6 +51,9 @@ tgcloud/
   lib/ui.js                  — xabar yuborish, premium emoji, sana/son formatlash
   lib/users.js               — foydalanuvchilar va bloklar
   lib/threads.js             — surib javob berish va albomlar
+  lib/moderation.js          — spam limiti, shikoyat, ban
+  lib/subscription.js        — majburiy obuna
+  lib/profile.js             — buyruqlar menyusi va bot tavsifi
   lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish
   lib/admin.js               — statistika, admin panel, e'lon, tekshiruv
   handlers/message.js        — kelgan xabarlar
