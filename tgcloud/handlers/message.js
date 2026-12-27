@@ -1,11 +1,11 @@
 import { isAdmin, SESSION_MINUTES } from '../lib/config.js';
-import { send, removeMessage, fmt, nowSec } from '../lib/ui.js';
+import { send, fmt, nowSec } from '../lib/ui.js';
 import {
-  touchUser, getUser, setReferrer, setPending, clearPending,
+  touchUser, getUser, setReferrer, clearPending,
 } from '../lib/users.js';
-import { resolveSwipe, getAlbum, claimAlbum, addLink } from '../lib/threads.js';
+import { resolveSwipe, getAlbum, claimAlbum, addPart, takeLatePart } from '../lib/threads.js';
 import {
-  showHome, openStart, deliver, sentKeyboard, BANNED_TEXT, PAUSED_TEXT,
+  showHome, openStart, deliver, afterSend, queueAlbum, kindOf, BANNED_TEXT,
 } from '../lib/flows.js';
 import { sendPanel, sendChannels, getSession, setSession, aliveCount } from '../lib/admin.js';
 import { missingChannels, showSubscribe, addChannel } from '../lib/subscription.js';
@@ -15,7 +15,7 @@ import { findUser, noteSpam, isOwner } from '../lib/report.js';
 import { ensureBotProfile } from '../lib/profile.js';
 import {
   activatePayment, sendPremium, paySupport, supportReply, handleInput, resolveCode,
-  countMessage, TERMS,
+  TERMS,
 } from '../lib/premium.js';
 
 // Admin e'lon tayyorlayotgan bo'lsa — xabarni e'lon qoralamasi sifatida oladi.
@@ -168,22 +168,26 @@ export default async function handler(message) {
       }
     }
 
-    // Albom: faqat birinchi qism tasdiq yoki ogohlantirish chiqaradi
-    if (message.media_group_id) {
-      const key = `${userId}:${message.media_group_id}`;
-      let album = await getAlbum(key);
+    // Albom: faqat birinchi qism tasdiq yoki ogohlantirish chiqaradi, qolganlari yig'iladi
+    const albumKey = message.media_group_id ? `${userId}:${message.media_group_id}` : null;
+    const collect = () => addPart(albumKey, userId, message.message_id, kindOf(message), message.caption);
+    if (albumKey) {
+      let album = await getAlbum(albumKey);
       const claimTarget = stop ? 0 : route?.targetId ?? 0;
-      if (!album && !(await claimAlbum(key, claimTarget, route?.isReply))) {
-        album = await getAlbum(key);
+      if (!album && !(await claimAlbum(albumKey, claimTarget, route?.isReply))) {
+        album = await getAlbum(albumKey);
       }
       if (album) {
         const target = (!stop && swipe) || (album.targetId
           ? { targetId: album.targetId, isReply: Number(album.isReply) === 1 }
           : null);
         if (target) {
-          await deliver({
-            message, senderId: userId, targetId: target.targetId, isReply: target.isReply, follower: true,
-          });
+          await collect();
+          if (await takeLatePart(albumKey, userId, message.message_id)) {
+            await deliver({
+              message, senderId: userId, targetId: target.targetId, isReply: target.isReply, follower: true,
+            });
+          }
         }
         return;
       }
@@ -215,46 +219,15 @@ export default async function handler(message) {
       return send(chatId, '⚠️ Foydalanuvchi topilmadi. /start buyrug‘ini yuboring.');
     }
 
+    if (albumKey) {
+      await collect();
+      return queueAlbum({
+        key: albumKey, chatId, senderId: userId, targetId, isReply: !!isReply, quoteId: quoteId ?? null, via: via ?? null,
+      });
+    }
+
     const result = await deliver({ message, senderId: userId, targetId, isReply, quoteId });
-
-    if (!result.ok) {
-      if (result.reason === 'unsupported') {
-        return send(chatId,
-          '⚠️ Bu turdagi xabarni yuborib bo‘lmaydi.\n\n' +
-          'Matn, rasm, video, GIF, stiker, ovozli yoki video xabar yuboring.');
-      }
-      // Surib yozilgan bo'lsa, boshqa odam bilan ochiq suhbatga tegmaydi
-      if (targetId === user.pendingRecipientId) {
-        await removeMessage(chatId, user.pendingPromptMessageId);
-        await clearPending(userId);
-      }
-      if (result.reason === 'banned') return send(chatId, BANNED_TEXT);
-      if (result.reason === 'paused') return send(chatId, PAUSED_TEXT);
-      if (result.reason === 'blocked_by_user') {
-        return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
-      }
-      return send(chatId, '😔 Xabar yetkazilmadi: bu foydalanuvchi botni bloklagan.');
-    }
-
-    // "Xabar yozing" oynasini yoki shu odam bo'yicha oldingi tasdiqni olib tashlaydi
-    if (user.pendingExpiresAt == null || user.pendingRecipientId === targetId) {
-      await removeMessage(chatId, user.pendingPromptMessageId);
-    }
-
-    const done = await send(chatId,
-      (isReply ? '✅ Javobingiz yuborildi!' : '✅ Xabaringiz yuborildi!') +
-      `\n\nYana yozsangiz, ${SESSION_MINUTES} daqiqa ichida shu odamga boradi.`,
-      { reply_markup: sentKeyboard(result.msgId) });
-
-    if (via) await countMessage(via);
-    await addLink(chatId, done.message_id, result.msgId);
-    await setPending(userId, {
-      recipientId: targetId,
-      isReply,
-      promptMessageId: done.message_id,
-      expiresAt: nowSec() + SESSION_MINUTES * 60,
-      via,
-    });
+    await afterSend(chatId, userId, result, { targetId, isReply, via });
   } catch (error) {
     console.error('Message handler error:', error?.description || error?.message || error);
     try {

@@ -51,6 +51,7 @@ export const messages = table('messages', {
   // Asl xabar raqami (yuboruvchi chatida) va nusxa raqami (qabul qiluvchi chatida)
   senderMessageId: integer('sender_message_id'),
   deliveredMessageId: integer('delivered_message_id'),
+  albumIds: text('album_ids'), // albom bo'lsa: yuboruvchi chatidagi xabar raqamlari (JSON)
 }, (t) => ({
   recipientIdx: index('idx_messages_recipient').on(t.recipientId),
   senderIdx: index('idx_messages_sender').on(t.senderId),
@@ -77,7 +78,20 @@ export const albums = table('albums', {
   key: text('key').primaryKey(), // "<senderId>:<media_group_id>"
   targetId: integer('target_id').notNull(), // 0 = qabul qiluvchi yo'q
   isReply: integer('is_reply').notNull().default(0),
+  done: integer('done').notNull().default(0), // 1 = yig'ilgan qismlar yuborildi
 });
+
+// Albom qismlari birga yuborilguncha shu yerda yig'iladi
+export const albumParts = table('album_parts', {
+  key: text('key').primaryKey(), // "<senderId>:<messageId>"
+  groupKey: text('group_key').notNull(), // albums.key
+  messageId: integer('message_id').notNull(),
+  kind: text('kind').notNull(),
+  caption: text('caption'),
+  sent: integer('sent').notNull().default(0),
+}, (t) => ({
+  groupIdx: index('idx_album_parts_group').on(t.groupKey),
+}));
 
 // Anonim xabar ustidan shikoyatlar
 export const reports = table('reports', {
