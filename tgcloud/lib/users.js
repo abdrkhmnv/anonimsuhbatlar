@@ -1,4 +1,5 @@
-import { db } from 'sdk';
+import { api, db } from 'sdk';
+import { toSec } from './ui.js';
 import { eq, and } from 'sdk/db';
 import { users, blocks } from '../schema.js';
 
@@ -41,6 +42,50 @@ export async function touchUser(from) {
   }
   await db.update(users).set(patch).where(eq(users.tgId, from.id)).run();
   return { ...user, ...patch };
+}
+
+// Statistika yuritilishidan oldin botni ishlatganlar ham hisobga kirsin: bazada yo'q bo'lsa
+// xabarlar tarixidan tiklanadi, oxirgi faolligi noma'lumlarga oxirgi xabar vaqti qo'yiladi.
+// Bir marta bajariladi (ko'p bo'lsa, keyingi ochilishlarda davom etadi).
+const SYNC_KEY = 'old_users_synced';
+const SYNC_LIMIT = 200;
+
+export async function syncOldUsers() {
+  try {
+    if (await db.get('SELECT value FROM settings WHERE key = :k', { ':k': SYNC_KEY })) return;
+    const missing = await db.all(`SELECT id, min(at) AS first FROM (
+        SELECT sender_id AS id, created_at AS at FROM messages
+        UNION ALL SELECT recipient_id, created_at FROM messages)
+      WHERE id NOT IN (SELECT tg_id FROM users) GROUP BY id LIMIT ${SYNC_LIMIT}`);
+    for (const row of missing) {
+      await db.insert(users).values({
+        tgId: row.id,
+        publicCode: newCode(row.id),
+        createdAt: new Date(toSec(row.first) * 1000),
+        botBlocked: 0,
+      }).onConflictDoNothing({ target: users.tgId }).run();
+    }
+    await db.run(`UPDATE users SET last_active_at = (SELECT max(created_at) FROM messages WHERE sender_id = users.tg_id)
+      WHERE last_active_at IS NULL`);
+    if (missing.length < SYNC_LIMIT) {
+      await db.run("INSERT INTO settings (key, value) VALUES (:k, '1') ON CONFLICT(key) DO NOTHING", { ':k': SYNC_KEY });
+    }
+  } catch (e) {
+    console.error('sync old users', e?.description || e?.message || e);
+  }
+}
+
+// Ismi yoki username'i saqlanmagan eski foydalanuvchini Telegram'dan so'rab to'ldiradi
+export async function fillName(id) {
+  try {
+    const user = await getUser(id);
+    if (!user || user.username) return;
+    const chat = await api.getChat({ chat_id: id });
+    const patch = {};
+    if (chat?.username) patch.username = chat.username;
+    if (chat?.first_name) patch.firstName = chat.first_name;
+    if (Object.keys(patch).length) await db.update(users).set(patch).where(eq(users.tgId, id)).run();
+  } catch (_) { /* bloklagan yoki o'chirilgan akkaunt ma'lumot bermasligi mumkin */ }
 }
 
 // blocked=true: botni bloklagan. `when` = null bo'lsa, sana noma'lum (tekshiruvda topilgan).
