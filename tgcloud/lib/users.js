@@ -58,7 +58,7 @@ export async function setBotBlocked(id, blocked, when = new Date()) {
 }
 
 export async function setPending(id, {
-  recipientId = null, isReply = false, promptMessageId = null, expiresAt = null, quoteId = null,
+  recipientId = null, isReply = false, promptMessageId = null, expiresAt = null, quoteId = null, via = null,
 } = {}) {
   await db.update(users)
     .set({
@@ -67,6 +67,8 @@ export async function setPending(id, {
       pendingPromptMessageId: promptMessageId,
       pendingExpiresAt: expiresAt,
       pendingQuoteId: quoteId,
+      pendingVia: via,
+      inputMode: null,
     })
     .where(eq(users.tgId, id))
     .run();

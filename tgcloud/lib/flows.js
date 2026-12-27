@@ -1,13 +1,15 @@
-import { api, db } from 'sdk';
+import { db } from 'sdk';
 import { eq } from 'sdk/db';
 import { messages } from '../schema.js';
 import {
   send, removeMessage, botUsername, customEmojiEntities, isUnreachableError,
 } from './ui.js';
+import { tg, loadEmoji } from './emoji.js';
 import {
   getUser, setPending, clearPending, isBlockedBy, countBlocks, setBotBlocked, closeSession,
-  getUserByCode,
 } from './users.js';
+import { isPremium } from './plans.js';
+import { resolveCode, countVisit } from './premium.js';
 import { missingChannels, showSubscribe } from './subscription.js';
 import { addLink } from './threads.js';
 
@@ -42,6 +44,7 @@ export async function showHome(chatId, userId, warning = false) {
     ? { text: '▶️ Xabar qabul qilishni yoqish', callback_data: 'ps:0' }
     : { text: '⏸ Xabar qabul qilishni to‘xtatish', callback_data: 'ps:1' }]);
   keyboard.push([{ text: '♻️ Havolani yangilash', callback_data: 'nl:ask' }]);
+  keyboard.push([{ text: '💎 Premium', callback_data: 'pm:home' }]);
 
   const blockedCount = await countBlocks(userId);
   if (blockedCount > 0) {
@@ -60,7 +63,7 @@ export async function openStart(chatId, userId, code) {
   if (missing.length) return showSubscribe(chatId, missing, code);
   if (!code) return showHome(chatId, userId);
 
-  const recipient = await getUserByCode(code);
+  const { user: recipient, via } = await resolveCode(code);
   if (!recipient) {
     await send(chatId, '⚠️ Bu havola yaroqsiz yoki eskirgan.');
     return showHome(chatId, userId);
@@ -76,8 +79,11 @@ export async function openStart(chatId, userId, code) {
     return send(chatId, '😔 Bu foydalanuvchi hozircha botdan foydalanmayapti — xabaringiz yetkazilmaydi.');
   }
 
+  if (via) await countVisit(via);
   return showPrompt(chatId, userId, recipient.tgId, {
     targetName: recipient.firstName || 'Foydalanuvchi',
+    greeting: isPremium(recipient) ? recipient.greeting : null,
+    via,
   });
 }
 
@@ -87,7 +93,7 @@ export const PAUSED_TEXT = '⏸ Bu foydalanuvchi hozir yangi anonim xabar qabul 
 // ---------- "Xabar yozing" oynasi ----------
 
 export async function showPrompt(chatId, userId, targetId, {
-  isReply = false, targetName = null, quoteId = null,
+  isReply = false, targetName = null, quoteId = null, greeting = null, via = null,
 } = {}) {
   const user = await getUser(userId);
   if (user?.pendingExpiresAt == null) await removeMessage(chatId, user?.pendingPromptMessageId);
@@ -98,6 +104,7 @@ export async function showPrompt(chatId, userId, targetId, {
       'Bekor qilish uchun /cancel';
   } else if (targetName) {
     text = `👤 ${targetName} ga anonim xabar yozing!\n\n` +
+      (greeting ? `💬 ${targetName}: ${greeting}\n\n` : '') +
       '✍️ Matn, rasm, video, ovozli xabar, stiker — istalgan narsa.\n\n' +
       'Bekor qilish uchun /cancel';
   } else {
@@ -105,6 +112,7 @@ export async function showPrompt(chatId, userId, targetId, {
   }
 
   const prompt = await send(chatId, text, {
+    link_preview_options: { is_disabled: true },
     reply_markup: { inline_keyboard: [[{ text: '❌ Bekor qilish', callback_data: 'cancel' }]] },
   });
 
@@ -113,6 +121,7 @@ export async function showPrompt(chatId, userId, targetId, {
     isReply,
     promptMessageId: prompt.message_id,
     quoteId,
+    via,
   });
 }
 
@@ -190,6 +199,7 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
   const msgId = row.id;
   const markup = deliveredKeyboard(msgId);
   const header = isReply ? '↩️ Sizga javob keldi!\n\n' : '📨 Sizda yangi anonim xabar bor!\n\n';
+  await loadEmoji();
   const headerEntities = customEmojiEntities(header);
   // Asl xabar o'chirilgan bo'lsa ham yuboriladi
   const quote = quoteId
@@ -198,7 +208,7 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
 
   const sent = []; // qabul qiluvchi chatidagi xabar raqamlari, oxirgisi — asosiy
   const copy = async (extra = {}) => {
-    const r = await api.copyMessage({
+    const r = await tg('copyMessage', {
       chat_id: targetId,
       from_chat_id: senderId,
       message_id: message.message_id,
@@ -221,7 +231,7 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
     } else if (kind === 'text') {
       const full = header + message.text;
       if (full.length <= 4096) {
-        const r = await api.sendMessage({
+        const r = await tg('sendMessage', {
           chat_id: targetId,
           text: full,
           entities: [

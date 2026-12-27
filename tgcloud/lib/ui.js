@@ -1,42 +1,13 @@
 import { api } from 'sdk';
 import { TZ_OFFSET_SEC } from './config.js';
+import { customEmojiEntities, loadEmoji, tg } from './emoji.js';
 
-// Premium (custom) emoji: oddiy emoji -> custom_emoji_id
-const PREMIUM_EMOJI = {
-  '🔗': '5375129357373165375',
-  '💬': '5443038326535759644',
-  '❌️': '5974083768233760323',
-  '❌': '5974083768233760323',
-  '📨': '5406631276042002796',
-  '✉️': '5253742260054409879',
-  '↩️': '6024042230820378229',
-  '👉': '5471978009449731768',
-};
-
-const EMOJI_KEYS = Object.keys(PREMIUM_EMOJI).sort((a, b) => b.length - a.length);
-
-export function customEmojiEntities(text, shift = 0) {
-  const entities = [];
-  for (let offset = 0; offset < text.length;) {
-    const emoji = EMOJI_KEYS.find((key) => text.startsWith(key, offset));
-    if (emoji) {
-      entities.push({
-        type: 'custom_emoji',
-        offset: offset + shift,
-        length: emoji.length,
-        custom_emoji_id: PREMIUM_EMOJI[emoji],
-      });
-      offset += emoji.length;
-    } else {
-      offset++;
-    }
-  }
-  return entities;
-}
+export { customEmojiEntities };
 
 export async function send(chatId, text, extra = {}) {
+  await loadEmoji();
   const entities = customEmojiEntities(text);
-  return api.sendMessage({
+  return tg('sendMessage', {
     chat_id: chatId,
     text,
     ...extra,
@@ -46,9 +17,10 @@ export async function send(chatId, text, extra = {}) {
 
 // Xabarni tahrirlash; "message is not modified" xatosini yutib yuboradi.
 export async function edit(chatId, messageId, text, extra = {}) {
+  await loadEmoji();
   const entities = customEmojiEntities(text);
   try {
-    return await api.editMessageText({
+    return await tg('editMessageText', {
       chat_id: chatId,
       message_id: messageId,
       text,

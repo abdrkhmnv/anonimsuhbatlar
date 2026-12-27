@@ -18,6 +18,11 @@ export const users = table('users', {
   // Keyingi xabar qabul qiluvchining qaysi xabariga javob bo'lib borishi
   pendingQuoteId: integer('pending_quote_id'),
 
+  premiumUntil: integer('premium_until').notNull().default(0), // unix soniya
+  greeting: text('greeting'), // Premium: avto javob
+  inputMode: text('input_mode'), // greeting | link — matn kiritilishi kutilmoqda
+  pendingVia: text('pending_via'), // qaysi qo'shimcha havola orqali kirgan
+
   banned: integer('banned').notNull().default(0), // admin shikoyat bo'yicha cheklagan
   paused: integer('paused').notNull().default(0), // yangi anonim xabar qabul qilmaydi
   referredBy: integer('referred_by'), // kimning havolasi orqali birinchi marta kirgan
@@ -92,6 +97,25 @@ export const channels = table('channels', {
 export const settings = table('settings', {
   key: text('key').primaryKey(),
   value: text('value'),
+});
+
+// Stars to'lovlari
+export const payments = table('payments', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  chargeId: text('charge_id').notNull().unique(),
+  plan: text('plan').notNull(),
+  stars: integer('stars').notNull(),
+  paidAt: integer('paid_at').notNull(),
+  refunded: integer('refunded').notNull().default(0),
+});
+
+// Premium: qo'shimcha havolalar va ularning statistikasi
+export const aliases = table('aliases', {
+  code: text('code').primaryKey(),
+  userId: integer('user_id').notNull(),
+  visits: integer('visits').notNull().default(0),
+  messages: integer('messages').notNull().default(0),
 });
 
 // Admin e'lon tayyorlayotgan holat

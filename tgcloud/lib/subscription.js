@@ -2,6 +2,8 @@ import { api, db } from 'sdk';
 import { eq } from 'sdk/db';
 import { channels } from '../schema.js';
 import { isAdmin } from './config.js';
+import { isPremium } from './plans.js';
+import { getUser } from './users.js';
 import { send } from './ui.js';
 
 export async function listChannels() {
@@ -11,7 +13,7 @@ export async function listChannels() {
 // Foydalanuvchi obuna bo'lmagan kanallar. Tekshirib bo'lmasa (bot kanaldan
 // chiqarilgan va h.k.) foydalanuvchi to'sib qo'yilmaydi.
 export async function missingChannels(userId) {
-  if (isAdmin(userId)) return [];
+  if (isAdmin(userId) || isPremium(await getUser(userId))) return [];
   const missing = [];
   for (const channel of await listChannels()) {
     try {
