@@ -84,7 +84,7 @@ export async function rejectReport(reportId) {
 
 export async function unbanByReport(reportId) {
   const report = await getReport(reportId);
-  if (report) await db.update(users).set({ banned: 0 }).where(eq(users.tgId, report.senderId)).run();
+  if (report) await db.update(users).set({ banned: 0, manualBan: 0 }).where(eq(users.tgId, report.senderId)).run();
 }
 
 // Banlanganlar: har biri oxirgi shikoyat raqami bilan

@@ -22,6 +22,7 @@ export async function touchUser(from) {
       tgId: from.id,
       publicCode: newCode(from.id),
       firstName: name,
+      username: from.username || null,
       pendingRecipientId: null,
       pendingReplyTo: null,
       pendingPromptMessageId: null,
@@ -33,7 +34,7 @@ export async function touchUser(from) {
     return { ...(await getUser(from.id)), isNew: true };
   }
 
-  const patch = { firstName: name, lastActiveAt: now };
+  const patch = { firstName: name, username: from.username || null, lastActiveAt: now };
   if (Number(user.botBlocked) === 1) {
     patch.botBlocked = 0;
     patch.blockedBotAt = null;

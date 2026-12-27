@@ -10,6 +10,8 @@ import {
 import { sendPanel, sendChannels, getSession, setSession, aliveCount } from '../lib/admin.js';
 import { missingChannels, showSubscribe, addChannel } from '../lib/subscription.js';
 import { tooFast } from '../lib/moderation.js';
+import { logAdmin } from '../lib/audit.js';
+import { findUser, noteSpam, isOwner } from '../lib/report.js';
 import { ensureBotProfile } from '../lib/profile.js';
 import {
   activatePayment, sendPremium, paySupport, supportReply, handleInput, resolveCode,
@@ -39,9 +41,19 @@ async function handleAdminBroadcastInput(message, text) {
     const result = await addChannel(text);
     await send(chatId, result.text);
     if (result.ok) {
+      await logAdmin(adminId, `Majburiy obunaga kanal qo‘shdi: ${text}`);
       await setSession(adminId, 0, null);
       await sendChannels(chatId);
     }
+    return true;
+  }
+  // 3 — hisobot panelida foydalanuvchi qidirilmoqda
+  if (Number(session?.active) === 3) {
+    if (text.startsWith('/') || !isOwner(adminId)) {
+      await setSession(adminId, 0, null);
+      return false;
+    }
+    await findUser(chatId, adminId, text);
     return true;
   }
   if (Number(session?.active) !== 1) return false;
@@ -150,7 +162,10 @@ export default async function handler(message) {
     if (route) {
       if (Number(user.banned) === 1) stop = 'banned';
       else if ((missing = await missingChannels(userId)).length) stop = 'subscribe';
-      else if (await tooFast(userId)) stop = 'rate';
+      else if (await tooFast(userId)) {
+        stop = 'rate';
+        await noteSpam(userId);
+      }
     }
 
     // Albom: faqat birinchi qism tasdiq yoki ogohlantirish chiqaradi

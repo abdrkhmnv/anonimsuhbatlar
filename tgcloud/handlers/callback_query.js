@@ -24,6 +24,10 @@ import {
   editPanel, editHelp, runCheck, setSession, getSession, createBroadcast,
   runBroadcast, stopBroadcast, progressText, editChannels, editBanned,
 } from '../lib/admin.js';
+import { logAdmin } from '../lib/audit.js';
+import {
+  isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile,
+} from '../lib/report.js';
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
 // ikki foydalanuvchi orasida haqiqatan xabar bo'lganini tekshiradi.
@@ -60,6 +64,27 @@ export default async function handler(query) {
 
     const [cmd, sub, ...args] = data.split(':');
 
+    // ---------------- HISOBOT PANELI ----------------
+    if (cmd === 'hp') {
+      if (!isOwner(userId)) return answer('⛔ Faqat bot egasi uchun.', true);
+      const id = Number(args[0]);
+      if (sub === 'ban' || sub === 'unban') {
+        const done = await setUserBan(userId, id, sub === 'ban');
+        await answer(done ? '✅ Bajarildi' : '⚠️ Bajarib bo‘lmadi', true);
+        return showUser(chatId, id, messageId);
+      }
+      await answer(sub === 'file' ? '📄 Fayl tayyorlanmoqda...' : undefined);
+      if (sub === 'stats') return showStats(chatId, messageId);
+      if (sub === 'users') return showUsers(chatId, id, messageId);
+      if (sub === 'banned') return showUsers(chatId, id, messageId, true);
+      if (sub === 'user') return showUser(chatId, id, messageId);
+      if (sub === 'find') return askUser(chatId, userId);
+      if (sub === 'log') return showLog(chatId, id, messageId);
+      if (sub === 'alerts') return showAlerts(chatId, id, messageId);
+      if (sub === 'file') return sendFile(chatId);
+      return showReport(chatId, messageId);
+    }
+
     // ---------------- ADMIN ----------------
     if (cmd === 'adm' || cmd === 'admin_stats') {
       if (!isAdmin(userId)) return answer('⛔ Faqat admin uchun.', true);
@@ -82,6 +107,7 @@ export default async function handler(query) {
       if (action === 'ban' || action === 'rej') {
         const id = Number(args[0]);
         const result = action === 'ban' ? await banByReport(id) : await rejectReport(id);
+        await logAdmin(userId, `Shikoyat #${id}: ${action === 'ban' ? 'ban qildi' : 'rad etdi'}`);
         await answer();
         return edit(chatId, messageId, `🚩 Shikoyat #${id}\n${result}`);
       }
@@ -91,6 +117,7 @@ export default async function handler(query) {
       }
       if (action === 'unban') {
         await unbanByReport(Number(args[0]));
+        await logAdmin(userId, 'Shikoyat bo‘yicha banni olib tashladi');
         await answer('🔓 Ban olib tashlandi');
         return editBanned(chatId, messageId);
       }
@@ -106,6 +133,7 @@ export default async function handler(query) {
       }
       if (action === 'chdel') {
         await removeChannel(Number(args[0]));
+        await logAdmin(userId, 'Majburiy obunadan kanal olib tashladi');
         await answer('🗑 Olib tashlandi');
         return editChannels(chatId, messageId);
       }
@@ -116,10 +144,12 @@ export default async function handler(query) {
       if (action === 'brset') {
         await answer('⏳ O‘rnatilyapti…');
         const note = await installBrand(chatId);
+        await logAdmin(userId, 'Logo va emojilarni o‘rnatdi');
         return editBrand(chatId, messageId, note);
       }
       if (action === 'broff') {
         await disableEmoji();
+        await logAdmin(userId, 'Oddiy emojilarga qaytardi');
         await answer('↩️ Oddiy emojilar qaytarildi.', true);
         return editBrand(chatId, messageId);
       }
@@ -132,7 +162,9 @@ export default async function handler(query) {
         return confirmRefund(chatId, messageId, Number(args[0]));
       }
       if (action === 'rf') {
-        await answer(await refund(Number(args[0])), true);
+        const result = await refund(Number(args[0]));
+        if (result.startsWith('✅')) await logAdmin(userId, `Xarid #${Number(args[0])}: Stars qaytardi`);
+        await answer(result, true);
         return editSales(chatId, messageId);
       }
       if (action === 'chk') {
@@ -174,6 +206,7 @@ export default async function handler(query) {
         }
         await setSession(userId, 0, null);
         const id = await createBroadcast(userId, chatId, draftId);
+        await logAdmin(userId, `Ommaviy e’lon #${id} yubordi`);
         await answer('📢 Yuborish boshlandi');
         await edit(chatId, messageId, '⏳ E’lon tarqatilmoqda, biroz kuting...');
         return runBroadcast(id, chatId, messageId);
@@ -188,6 +221,7 @@ export default async function handler(query) {
 
       if (sub === 'stop') {
         const b = await stopBroadcast(Number(args[0]));
+        await logAdmin(userId, `Ommaviy e’lon #${Number(args[0])}ni to‘xtatdi`);
         await answer('⛔ To‘xtatildi');
         if (b) {
           return edit(chatId, messageId, '⛔ E’lon to‘xtatildi.\n\n' + progressText(b, true).split('\n\n')[1], {
