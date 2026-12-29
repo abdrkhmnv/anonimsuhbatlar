@@ -786,8 +786,8 @@ def _globe():
 
 
 # ---------- neon uslubi ----------
-# Har bir chiziq uch qavat: oq o'zak, rangli naycha va shaffof yog'du. Naycha bir marta o'chib,
-# qayta chizilib chiqadi; yog'du joyida qoladi, shuning uchun shakl yo'qolib qolmaydi.
+# Har bir chiziq ikki qavat: rangli naycha va uning ichidagi oq o'zak. Orqada yog'du (soya) yo'q.
+# Oq o'zak bir marta o'chib, qayta chizilib chiqadi; rangli naycha joyida qoladi.
 PINK, ROSE, AZURE, MINT = '#FF5C9F', '#EC5FD0', '#24C4FF', '#1FDB95'
 LILAC, SUN, EMBER = '#9C78FF', '#FFBA12', '#FF7A2E'
 TINT = {
@@ -805,7 +805,7 @@ def redraw():
 
 
 def neon_group(items, kind, main):
-    """Guruh ichidagi bo'yoqlarni bitta neon qavatiga moslaydi: kind = core | tube | glow."""
+    """Guruh ichidagi bo'yoqlarni bitta neon qavatiga moslaydi: kind = core | tube."""
     shapes = [x for x in items if x['ty'] in ('sh', 'el', 'rc')]
     out = []
     drawn = any(x['ty'] == 'tm' for x in items)
@@ -814,16 +814,14 @@ def neon_group(items, kind, main):
             out.append({'ty': 'gr', 'it': neon_group(x['it'], kind, main)})
         elif x['ty'] == 'st':
             w = x['w']['k']
-            if kind == 'glow':
-                out.append(stroke(main, w * 1.3 + 24, 34))
+            if kind == 'tube':
+                out.append(stroke(main, w * .95))
             else:
                 if not drawn:
                     out.append(redraw())
-                out.append(stroke(main, w * .9) if kind == 'tube' else stroke(WHITE, w * .32))
+                out.append(stroke(WHITE, w * .32))
         elif x['ty'] == 'fl':
-            if kind == 'glow':
-                out += [stroke(main, 34, 34), fill(main, 34)]
-            elif kind == 'tube':
+            if kind == 'tube':
                 out.append(fill(main))
             elif all(sh['ty'] == 'el' for sh in shapes):
                 for sh in shapes:  # nuqtaning o'rtasida kichik oq o'zak
@@ -838,7 +836,7 @@ def neon(ch, layers):
     main = TINT.get(ch, LILAC)
     pulse = anim([(0, [100, 100, 100]), (96, [100, 100, 100]), (106, [106, 106, 100]), (F, [100, 100, 100])])
     out = []
-    for kind in ('core', 'tube', 'glow'):
+    for kind in ('core', 'tube'):
         for lay in layers:
             copy = {**lay, 'shapes': neon_group(lay['shapes'], kind, main)}
             if copy['ks']['s'] == static([100, 100, 100]):
