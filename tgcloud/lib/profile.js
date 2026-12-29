@@ -4,15 +4,15 @@ import { settings } from '../schema.js';
 import { ADMIN_IDS } from './config.js';
 
 // Matnlar o'zgarsa, raqamni oshiring — bot keyingi /start da qayta o'rnatadi.
-const VERSION = '3';
+const VERSION = '4';
 
 const COMMANDS = [
   { command: 'start', description: 'Shaxsiy havolam' },
   { command: 'help', description: 'Bot qanday ishlaydi' },
   { command: 'premium', description: 'Premium imkoniyatlar' },
-  { command: 'gifts', description: 'Sovg‘alar to‘plamim' },
+  { command: 'tanishuv', description: 'Anketali tanishuv (18+)' },
   { command: 'cancel', description: 'Yozishni bekor qilish' },
-  { command: 'terms', description: 'Premium va sovg‘a shartlari' },
+  { command: 'terms', description: 'Premium shartlari' },
   { command: 'paysupport', description: 'To‘lov bo‘yicha yordam' },
 ];
 
@@ -20,7 +20,8 @@ const DESCRIPTION =
   'Anonim xabar qabul qiling va yuboring.\n\n' +
   '🔗 Shaxsiy havolangizni oling va profilingizga joylang.\n' +
   '📨 Xabarlar yuboruvchining ismisiz keladi.\n' +
-  '↩️ Javob yozing, suhbatni davom ettiring.\n\n' +
+  '↩️ Javob yozing, suhbatni davom ettiring.\n' +
+  '💞 Anketali tanishuv (18+).\n\n' +
   'Boshlash uchun «Start»ni bosing.';
 
 const SHORT = 'Anonim xabarlar: shaxsiy havola oling va do‘stlaringizdan anonim xabar qabul qiling.';

@@ -13,7 +13,8 @@ import { tooFast } from '../lib/moderation.js';
 import { logAdmin } from '../lib/audit.js';
 import { findUser, noteSpam, isOwner } from '../lib/report.js';
 import { ensureBotProfile } from '../lib/profile.js';
-import { deliverGift, handleGiftInput, showCollection } from '../lib/gifts.js';
+import { refundGiftPayment } from '../lib/giftsLegacy.js';
+import { openDating, datingInput } from '../lib/dating.js';
 import {
   activatePayment, sendPremium, paySupport, supportReply, handleInput, resolveCode,
   TERMS,
@@ -92,7 +93,7 @@ const HELP =
   '🚩 Shikoyat — haqorat yoki tahdid bo‘lsa, admin ko‘rib chiqadi.\n' +
   '⏸ Pauza va ♻️ yangi havola — /start menyusida.\n' +
   '💎 Qo‘shimcha imkoniyatlar — /premium, shartlari — /terms.\n' +
-  '🎁 Xabar yuborgach anonim sovg‘a qo‘shishingiz mumkin, to‘plamingiz — /gifts.\n' +
+  '💞 Anketali tanishuv (18+) — /tanishuv.\n' +
   `✍️ Xabardan keyin ${SESSION_MINUTES} daqiqa ichida yozganlaringiz o‘sha odamga boradi.`;
 
 export default async function handler(message) {
@@ -108,7 +109,7 @@ export default async function handler(message) {
 
     if (message.successful_payment) {
       return String(message.successful_payment.invoice_payload).startsWith('gift:')
-        ? deliverGift(message)
+        ? refundGiftPayment(message)
         : activatePayment(message);
     }
 
@@ -128,7 +129,7 @@ export default async function handler(message) {
       return sendPremium(chatId, userId);
     }
     if (text === '/terms') return send(chatId, TERMS);
-    if (text === '/gifts') return showCollection(chatId, userId);
+    if (text === '/tanishuv') return openDating(chatId, userId);
     if (/^\/paysupport(\s|$)/.test(text)) {
       return paySupport(message, text.slice('/paysupport'.length).trim());
     }
@@ -148,7 +149,9 @@ export default async function handler(message) {
     if (message.pinned_message) return; // xizmat xabari
 
     if (user.inputMode && !message.reply_to_message) {
-      return user.inputMode.startsWith('gift:') ? handleGiftInput(message, user) : handleInput(message, user);
+      if (user.inputMode.startsWith('d:')) return datingInput(message, user);
+      if (user.inputMode.startsWith('gift:')) return showHome(chatId, userId); // olib tashlangan bo'lim
+      return handleInput(message, user);
     }
 
     // Xabar kimga ketadi: avval surib javob berish, keyin ochiq suhbat
@@ -156,12 +159,13 @@ export default async function handler(message) {
     const expired = !swipe && !!user.pendingRecipientId &&
       user.pendingExpiresAt != null && Number(user.pendingExpiresAt) < nowSec();
     let route = swipe;
-    const via = swipe ? null : user.pendingVia;
+    const via = swipe ? (swipe.matchId ? `m:${swipe.matchId}` : null) : user.pendingVia;
     if (!route && user.pendingRecipientId && !expired) {
       route = {
         targetId: user.pendingRecipientId,
         isReply: Number(user.pendingReplyTo) === 1,
         quoteId: user.pendingQuoteId,
+        matchId: String(user.pendingVia || '').startsWith('m:') ? Number(user.pendingVia.slice(2)) : null,
       };
     }
 
@@ -183,18 +187,19 @@ export default async function handler(message) {
     if (albumKey) {
       let album = await getAlbum(albumKey);
       const claimTarget = stop ? 0 : route?.targetId ?? 0;
-      if (!album && !(await claimAlbum(albumKey, claimTarget, route?.isReply))) {
+      if (!album && !(await claimAlbum(albumKey, claimTarget, route?.isReply, route?.matchId ?? null))) {
         album = await getAlbum(albumKey);
       }
       if (album) {
         const target = (!stop && swipe) || (album.targetId
-          ? { targetId: album.targetId, isReply: Number(album.isReply) === 1 }
+          ? { targetId: album.targetId, isReply: Number(album.isReply) === 1, matchId: album.matchId || null }
           : null);
         if (target) {
           await collect();
           if (await takeLatePart(albumKey, userId, message.message_id)) {
             await deliver({
               message, senderId: userId, targetId: target.targetId, isReply: target.isReply, follower: true,
+              matchId: target.matchId ?? null,
             });
           }
         }
@@ -221,7 +226,7 @@ export default async function handler(message) {
       return send(chatId, '⏳ Juda tez yozyapsiz. Bir daqiqadan keyin qayta yuboring.');
     }
 
-    const { targetId, isReply, quoteId } = route;
+    const { targetId, isReply, quoteId, matchId = null } = route;
 
     if (!(await getUser(targetId))) {
       await clearPending(userId);
@@ -231,11 +236,11 @@ export default async function handler(message) {
     if (albumKey) {
       await collect();
       return queueAlbum({
-        key: albumKey, chatId, senderId: userId, targetId, isReply: !!isReply, quoteId: quoteId ?? null, via: via ?? null,
+        key: albumKey, chatId, senderId: userId, targetId, isReply: !!isReply, quoteId: quoteId ?? null, via: via ?? null, matchId,
       });
     }
 
-    const result = await deliver({ message, senderId: userId, targetId, isReply, quoteId });
+    const result = await deliver({ message, senderId: userId, targetId, isReply, quoteId, matchId });
     await afterSend(chatId, userId, result, { targetId, isReply, via });
   } catch (error) {
     console.error('Message handler error:', error?.description || error?.message || error);

@@ -183,7 +183,6 @@ export const panelKeyboard = {
     ],
     [{ text: '📣 Majburiy obuna', callback_data: 'adm:ch' }],
     [{ text: '💎 Premium sotuvlar', callback_data: 'adm:prem' }],
-    [{ text: '🎁 Sovg‘alar', callback_data: 'adm:gifts' }],
     [{ text: '🎉 Logo va emojilar', callback_data: 'adm:brand' }],
     [{ text: '📢 Ommaviy e’lon yuborish', callback_data: 'bc:start' }],
     [{ text: 'ℹ️ Yordam', callback_data: 'adm:help' }],
@@ -244,6 +243,9 @@ export async function editBanned(chatId, messageId) {
 async function panelMarkup(chatId) {
   const rows = [...panelKeyboard.inline_keyboard];
   if (Number(chatId) === ADMIN_IDS[0]) rows.splice(1, 0, [{ text: '📊 Hisobot paneli', callback_data: 'hp:home' }]);
+  if (Number((await db.get('SELECT count(*) AS n FROM gifts WHERE refunded = 0'))?.n)) {
+    rows.splice(-2, 0, [{ text: '🎁 Eski sovg‘a xaridlari', callback_data: 'adm:gifts' }]);
+  }
   const last = await db.get('SELECT id, status FROM broadcasts ORDER BY id DESC LIMIT 1');
   if (last?.status === 'running') rows.unshift([{ text: '▶️ E’lonni davom ettirish', callback_data: `bc:cont:${last.id}` }]);
   return { inline_keyboard: rows };

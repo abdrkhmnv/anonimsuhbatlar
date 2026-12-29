@@ -1,7 +1,7 @@
 import { api, db } from 'sdk';
 import { eq, and } from 'sdk/db';
 import { users, payments, aliases, links } from '../schema.js';
-import { BACKGROUNDS, SYMBOLS, giftTitle } from './giftCatalog.js';
+import { giftTitle } from './giftsLegacy.js';
 import { ADMIN_IDS } from './config.js';
 import { PLANS, LIFETIME, MAX_LINKS, GREETING_MAX, isPremium } from './plans.js';
 import { send, edit, fmt, fmtDate, botUsername, cut } from './ui.js';
@@ -10,8 +10,6 @@ import { getUser, getUserByCode, clearPending } from './users.js';
 const DAY = 86400;
 const cancelRow = [{ text: '❌ Bekor qilish', callback_data: 'pm:home' }];
 const backRow = [{ text: '⬅️ Premium', callback_data: 'pm:home' }];
-
-const odds = (table) => Object.values(table).map((x) => `${x.name} ${x.weight}%`).join(', ');
 
 export const TERMS =
   '📄 PREMIUM SHARTLARI\n\n' +
@@ -25,13 +23,6 @@ export const TERMS =
   '7. Muddat tugagach, avto javob yuborilmaydi va qo‘shimcha havolalar ishlamaydi. ' +
   'Qayta olsangiz, tiklanadi.\n' +
   '8. Narxlar o‘zgarishi mumkin, olingan Premium muddati o‘zgarmaydi.\n\n' +
-  '🎁 SOVG‘A SHARTLARI\n\n' +
-  '1. Sovg‘a Stars bilan olinadi va xabaringizni olgan odamga anonim boradi.\n' +
-  '2. Yetkazilgan sovg‘a uchun to‘lov qaytarilmaydi. Yetkazib bo‘lmasa, Stars avtomatik qaytadi.\n' +
-  '3. Sovg‘a faqat bot ichida turadi: Telegram profilida ko‘rinmaydi, NFT emas, pulga sotilmaydi ' +
-  'va almashtirilmaydi. Boshqa odamga bepul o‘tkazish mumkin.\n' +
-  '4. Fon va belgi tasodifiy tanlanadi. Fon: ' + odds(BACKGROUNDS) + '. Belgi: ' + odds(SYMBOLS) + '.\n' +
-  '5. To‘plam bot ishlab turgan muddat davomida saqlanadi.\n\n' +
   'To‘lov bo‘yicha muammo: /paysupport. Telegram yordam xizmati bu xaridlar bo‘yicha yordam bermaydi.';
 
 const FEATURES =
