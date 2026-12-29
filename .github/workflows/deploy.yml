@@ -10,6 +10,7 @@ on:
     paths:
       - 'tgcloud/**'
       - 'tgcloud.jsonc'
+      - 'miniapp/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/deploy.yml'

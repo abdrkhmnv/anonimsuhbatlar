@@ -18,6 +18,9 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 - Spam limiti: bir daqiqada ko‘pi bilan 20 ta xabar
 - Majburiy obuna (admin paneldan yoqiladi, faqat ochiq kanallar)
 - Buyruqlar menyusi, bot tavsifi va /help
+- ✉️ “Menga savol bering”: 24 ta tayyor savol (4 bo‘lim) yoki o‘z savoli, bezatilgan rasm va
+  “📤 Istoriyaga joylash” tugmasi (Mini App). Bosiladigan havola istoriyada faqat Telegram Premium egalarida.
+  Yangi savol `lib/questions.js` ro‘yxati oxiriga qo‘shiladi, keyin `python3 scripts/questions/gen.py`
 - Admin panelda havola orqali qo‘shilganlar statistikasi
 - 🎉 O‘z logosi va 68 ta animatsiyali emoji: /admin → “Logo va emojilar” (bot egasida Telegram Premium kerak).
   Rasmlar `python3 scripts/emoji/gen.py` bilan yasaladi
@@ -78,11 +81,13 @@ tgcloud/
   lib/giftsLegacy.js         — olib tashlangan sovg‘alarning eski xaridlari va qaytarish
   lib/emoji.js, brand.js     — premium emoji va logo (rasmlar: lib/emoji_assets.js)
   handlers/pre_checkout_query.js — to‘lovni tasdiqlash
+  lib/questions.js           — savol kartochkalari
   lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish
   lib/admin.js               — statistika, admin panel, e'lon, tekshiruv
   handlers/message.js        — kelgan xabarlar
   handlers/callback_query.js — tugmalar
   handlers/my_chat_member.js — botni bloklash / blokdan chiqarish
+miniapp/                     — savol rasmlari va istoriya sahifasi (https://app<bot_id>.tgcloud.ai/)
 ```
 
 Adminni o‘zgartirish: `tgcloud/lib/config.js` → `ADMIN_IDS`.
