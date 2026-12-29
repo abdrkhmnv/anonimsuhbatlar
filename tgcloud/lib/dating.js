@@ -224,6 +224,7 @@ async function showMine(chatId, userId) {
     header: state,
     rows: [
       [b('🔍 Qidirish', 'd:next'), b('⚙️ Filtr', 'd:flt')],
+      [b('👥 Yosh katalogi', 'd:cats')],
       [b(liked ? `❤️ Yoqtirganlar (${liked})` : '❤️ Yoqtirganlar', 'd:likes'), b('💬 Juftliklar', 'd:matches:1')],
       [b('✏️ Tahrirlash', 'd:edit'),
         p.status === 'hidden' ? b('👁 Ko‘rsatish', 'd:show') : b('🙈 Yashirish', 'd:hide')],
@@ -249,20 +250,25 @@ const LIKERS = `FROM profiles p
   WHERE p.status = 'active' AND u.banned = 0 AND u.bot_blocked = 0
     AND NOT EXISTS (SELECT 1 FROM likes m WHERE m.from_id = :me AND m.to_id = p.user_id)`;
 
+// Menga ko'rsatilishi mumkin bo'lgan anketalar: qidiruv va yosh katalogi bir xil shartda
+const CANDIDATES = `FROM profiles p JOIN users u ON u.tg_id = p.user_id
+  WHERE p.user_id <> :me AND p.status = 'active' AND u.banned = 0 AND u.bot_blocked = 0
+    AND (:seek = 'any' OR p.gender = :seek) AND (p.seeking = 'any' OR p.seeking = :gender)
+    AND (:region = '' OR p.region = :region)
+    AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.from_id = :me AND l.to_id = p.user_id)
+    AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.from_id = p.user_id AND l.to_id = :me AND l.action = 'block')`;
+
+const candidateParams = (me) => ({
+  ':me': me.user_id, ':seek': me.seeking, ':gender': me.gender, ':region': me.filter_region || '',
+});
+const ageRange = (key) => String(key || '18-99').split('-').map(Number);
+
 async function findNext(me) {
-  const [min, max] = String(me.filter_age || '18-99').split('-').map(Number);
-  return db.get(`SELECT p.* FROM profiles p JOIN users u ON u.tg_id = p.user_id
-    WHERE p.user_id <> :me AND p.status = 'active' AND u.banned = 0 AND u.bot_blocked = 0
-      AND (:seek = 'any' OR p.gender = :seek) AND (p.seeking = 'any' OR p.seeking = :gender)
-      AND p.age BETWEEN :min AND :max AND (:region = '' OR p.region = :region)
-      AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.from_id = :me AND l.to_id = p.user_id)
-      AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.from_id = p.user_id AND l.to_id = :me AND l.action = 'block')
+  const [min, max] = ageRange(me.filter_age);
+  return db.get(`SELECT p.* ${CANDIDATES} AND p.age BETWEEN :min AND :max
     ORDER BY EXISTS (SELECT 1 FROM likes l WHERE l.from_id = p.user_id AND l.to_id = :me AND l.action = 'like') DESC,
       (p.region = :home) DESC, abs(p.age - :age), p.updated_at DESC, p.id
-    LIMIT 1`, {
-    ':me': me.user_id, ':seek': me.seeking, ':gender': me.gender, ':min': min, ':max': max,
-    ':region': me.filter_region || '', ':home': me.region, ':age': me.age,
-  });
+    LIMIT 1`, { ...candidateParams(me), ':min': min, ':max': max, ':home': me.region, ':age': me.age });
 }
 
 // Qidirish faqat e'lon qilingan anketasi borlarga
@@ -289,10 +295,34 @@ async function showNext(chatId, userId) {
     return send(chatId, '🙈 Qidirish uchun anketangiz ko‘rinib turishi kerak.', kb([menuRow]));
   }
   const p = await findNext(me);
-  if (p) return sendCard(chatId, p, { rows: actions(p.id, '') });
+  const header = AGES[me.filter_age] ? `👥 ${AGES[me.filter_age]} yosh` : '';
+  if (p) return sendCard(chatId, p, { header, rows: actions(p.id, '') });
   return send(chatId,
-    '🔍 Hozircha sizga mos yangi anketa yo‘q. Filtrni kengaytiring yoki birozdan keyin qarang.',
-    kb([[b('🔁 O‘tkazilganlarni qayta ko‘rish', 'd:again')], [b('⚙️ Filtr', 'd:flt')], menuRow]));
+    `🔍 ${header ? `${AGES[me.filter_age]} yosh guruhida h` : 'H'}ozircha sizga mos yangi anketa yo‘q. ` +
+      'Boshqa guruhni tanlang yoki birozdan keyin qarang.',
+    kb([[b('👥 Yosh katalogi', 'd:cats')], [b('🔁 O‘tkazilganlarni qayta ko‘rish', 'd:again')],
+      [b('⚙️ Filtr', 'd:flt')], menuRow]));
+}
+
+// Har bir yosh guruhida nechta yangi anketa borligi
+async function showCatalog(chatId, userId) {
+  const me = await member(chatId, userId);
+  if (!me) return null;
+  if (me.status !== 'active') {
+    return send(chatId, '🙈 Qidirish uchun anketangiz ko‘rinib turishi kerak.', kb([menuRow]));
+  }
+  const keys = Object.keys(AGES);
+  const sums = keys.map((key, i) => {
+    const [min, max] = ageRange(key);
+    return `sum(p.age BETWEEN ${min} AND ${max}) AS g${i}`;
+  }).join(', ');
+  const row = await db.get(`SELECT count(*) AS total, ${sums} ${CANDIDATES}`, candidateParams(me));
+  const rows = two(keys.map((key, i) => b(`${AGES[key]} yosh · ${Number(row?.[`g${i}`]) || 0}`, `d:cat:${key}`)));
+  rows.push([b(`Barcha yoshlar · ${Number(row?.total) || 0}`, 'd:cat:any')], [b('⚙️ Filtr', 'd:flt'), ...menuRow]);
+  return send(chatId,
+    `👥 YOSH KATALOGI\n\n📍 Viloyat: ${REGIONS[me.filter_region] || 'Hammasi'}\n` +
+      'Yosh guruhini tanlang. Yonidagi son — siz hali ko‘rmagan anketalar.',
+    kb(rows));
 }
 
 async function showLikers(chatId, userId) {
@@ -512,6 +542,13 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
 
   // Qidiruv
   if (sub === 'next') { await answer(); return showNext(chatId, userId); }
+  if (sub === 'cats') { await answer(); return showCatalog(chatId, userId); }
+  if (sub === 'cat') {
+    if (args[0] !== 'any' && !Object.hasOwn(AGES, args[0])) return answer();
+    await save(userId, 'filterAge', args[0] === 'any' ? null : args[0]);
+    await answer();
+    return showNext(chatId, userId);
+  }
   if (sub === 'likes') { await answer(); return showLikers(chatId, userId); }
   if (sub === 'again') {
     await db.run(`DELETE FROM likes WHERE from_id = :u AND action = 'pass'`, { ':u': userId });
