@@ -30,7 +30,7 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 
 - Anketa: ism, yosh, jins, kimni qidirishi, viloyat, rasm (majburiy) va qiziqishlar (ixtiyoriy)
 - Qidiruv ikki tomonlama moslik bo‘yicha; viloyat va yosh filtri bor
-- 👥 Yosh katalogi: 18–22, 23–27, 28–35, 36+ guruhlari, har birida yangi anketalar soni
+- 👥 Yosh katalogi: 18–22, 23–27, 28–35, 36+ guruhlari, har birida yangi anketalar soni; guruh ichida aniq yosh (masalan, 19) tanlanadi
 - ❤️ o‘zaro bo‘lsa juftlik ochiladi va yozishma bot ichida ketadi — Telegram username va raqam ko‘rsatilmaydi
 - 18 yoshdan kichik deb yozgan odamga bo‘lim yopiladi
 - Anketaga havola va username yozib bo‘lmaydi; kuniga ko‘pi bilan 100 ta ❤️

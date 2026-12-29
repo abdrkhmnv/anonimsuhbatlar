@@ -262,6 +262,12 @@ const candidateParams = (me) => ({
   ':me': me.user_id, ':seek': me.seeking, ':gender': me.gender, ':region': me.filter_region || '',
 });
 const ageRange = (key) => String(key || '18-99').split('-').map(Number);
+// Filtr guruh ('18-22') yoki aniq yosh ('19-19') bo'lishi mumkin
+function ageLabel(key) {
+  if (AGES[key]) return AGES[key];
+  const [min, max] = ageRange(key);
+  return key && min === max ? String(min) : '';
+}
 
 async function findNext(me) {
   const [min, max] = ageRange(me.filter_age);
@@ -295,22 +301,40 @@ async function showNext(chatId, userId) {
     return send(chatId, '🙈 Qidirish uchun anketangiz ko‘rinib turishi kerak.', kb([menuRow]));
   }
   const p = await findNext(me);
-  const header = AGES[me.filter_age] ? `👥 ${AGES[me.filter_age]} yosh` : '';
+  const age = ageLabel(me.filter_age);
+  const header = age ? `👥 ${age} yosh` : '';
   if (p) return sendCard(chatId, p, { header, rows: actions(p.id, '') });
   return send(chatId,
-    `🔍 ${header ? `${AGES[me.filter_age]} yosh guruhida h` : 'H'}ozircha sizga mos yangi anketa yo‘q. ` +
-      'Boshqa guruhni tanlang yoki birozdan keyin qarang.',
+    `🔍 ${age ? `${age} yosh bo‘yicha h` : 'H'}ozircha sizga mos yangi anketa yo‘q. ` +
+      'Boshqa yoshni tanlang yoki birozdan keyin qarang.',
     kb([[b('👥 Yosh katalogi', 'd:cats')], [b('🔁 O‘tkazilganlarni qayta ko‘rish', 'd:again')],
       [b('⚙️ Filtr', 'd:flt')], menuRow]));
 }
 
-// Har bir yosh guruhida nechta yangi anketa borligi
-async function showCatalog(chatId, userId) {
+// Tugma bosilgan xabarni yangilaydi; u rasmli karta bo'lsa, yangi xabar ochadi
+async function replace(chatId, messageId, text, extra) {
+  if (messageId) {
+    try {
+      return await edit(chatId, messageId, text, extra);
+    } catch (_) {}
+  }
+  return send(chatId, text, extra);
+}
+
+async function catalogMember(chatId, userId) {
   const me = await member(chatId, userId);
   if (!me) return null;
   if (me.status !== 'active') {
-    return send(chatId, '🙈 Qidirish uchun anketangiz ko‘rinib turishi kerak.', kb([menuRow]));
+    await send(chatId, '🙈 Qidirish uchun anketangiz ko‘rinib turishi kerak.', kb([menuRow]));
+    return null;
   }
+  return me;
+}
+
+// Har bir yosh guruhida nechta yangi anketa borligi
+async function showCatalog(chatId, userId, messageId) {
+  const me = await catalogMember(chatId, userId);
+  if (!me) return null;
   const keys = Object.keys(AGES);
   const sums = keys.map((key, i) => {
     const [min, max] = ageRange(key);
@@ -319,10 +343,36 @@ async function showCatalog(chatId, userId) {
   const row = await db.get(`SELECT count(*) AS total, ${sums} ${CANDIDATES}`, candidateParams(me));
   const rows = two(keys.map((key, i) => b(`${AGES[key]} yosh · ${Number(row?.[`g${i}`]) || 0}`, `d:cat:${key}`)));
   rows.push([b(`Barcha yoshlar · ${Number(row?.total) || 0}`, 'd:cat:any')], [b('⚙️ Filtr', 'd:flt'), ...menuRow]);
-  return send(chatId,
+  return replace(chatId, messageId,
     `👥 YOSH KATALOGI\n\n📍 Viloyat: ${REGIONS[me.filter_region] || 'Hammasi'}\n` +
       'Yosh guruhini tanlang. Yonidagi son — siz hali ko‘rmagan anketalar.',
     kb(rows));
+}
+
+// Guruh ichida aniq yosh
+async function showAges(chatId, userId, key, messageId) {
+  const me = await catalogMember(chatId, userId);
+  if (!me) return null;
+  const [min, max] = ageRange(key);
+  const found = await db.all(`SELECT p.age AS age, count(*) AS n ${CANDIDATES}
+    AND p.age BETWEEN :min AND :max GROUP BY p.age ORDER BY p.age`, { ...candidateParams(me), ':min': min, ':max': max });
+  const counts = new Map(found.map((r) => [Number(r.age), Number(r.n)]));
+  const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
+  // 36+ guruhida yoshlar juda ko'p: faqat anketasi borlari chiqadi
+  const ages = max - min > 10 ? [...counts.keys()] : Array.from({ length: max - min + 1 }, (_, i) => min + i);
+  const buttons = ages.map((age) => b(`${age} yosh · ${counts.get(age) || 0}`, `d:age:${age}`));
+  const rows = buttons.reduce((list, x, i) => (i % 3 ? list[list.length - 1].push(x) : list.push([x]), list), []);
+  rows.push([b(`${AGES[key]} hammasi · ${total}`, `d:all:${key}`)], [b('⬅️ Yoshlar', 'd:cats'), ...menuRow]);
+  return replace(chatId, messageId,
+    `🎂 ${AGES[key]} YOSH\n\n` + (ages.length
+      ? 'Aniq yoshni tanlang. Yonidagi son — siz hali ko‘rmagan anketalar.'
+      : 'Bu guruhda hozircha yangi anketa yo‘q.'),
+    kb(rows));
+}
+
+async function browseAge(chatId, userId, filter) {
+  await save(userId, 'filterAge', filter);
+  return showNext(chatId, userId);
 }
 
 async function showLikers(chatId, userId) {
@@ -406,7 +456,7 @@ async function showFilter(chatId, userId, messageId) {
   if (!p) return null;
   const text = '⚙️ QIDIRUV FILTRI\n\n' +
     `📍 Viloyat: ${REGIONS[p.filter_region] || 'Hammasi'}\n` +
-    `🎂 Yosh: ${AGES[p.filter_age] || 'Hammasi'}\n` +
+    `🎂 Yosh: ${ageLabel(p.filter_age) || 'Hammasi'}\n` +
     `🔍 Kimni: ${SEEKING[p.seeking]}`;
   const rows = [
     [b('📍 Viloyat', 'd:frs')],
@@ -542,12 +592,23 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
 
   // Qidiruv
   if (sub === 'next') { await answer(); return showNext(chatId, userId); }
-  if (sub === 'cats') { await answer(); return showCatalog(chatId, userId); }
+  if (sub === 'cats') { await answer(); return showCatalog(chatId, userId, messageId); }
   if (sub === 'cat') {
-    if (args[0] !== 'any' && !Object.hasOwn(AGES, args[0])) return answer();
-    await save(userId, 'filterAge', args[0] === 'any' ? null : args[0]);
+    if (args[0] === 'any') { await answer(); return browseAge(chatId, userId, null); }
+    if (!Object.hasOwn(AGES, args[0])) return answer();
     await answer();
-    return showNext(chatId, userId);
+    return showAges(chatId, userId, args[0], messageId);
+  }
+  if (sub === 'all') {
+    if (!Object.hasOwn(AGES, args[0])) return answer();
+    await answer();
+    return browseAge(chatId, userId, args[0]);
+  }
+  if (sub === 'age') {
+    const age = /^\d{2}$/.test(args[0] || '') ? Number(args[0]) : 0;
+    if (age < 18) return answer();
+    await answer();
+    return browseAge(chatId, userId, `${age}-${age}`);
   }
   if (sub === 'likes') { await answer(); return showLikers(chatId, userId); }
   if (sub === 'again') {
