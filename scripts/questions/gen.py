@@ -1,4 +1,5 @@
-"""“Menga savol bering” rasmlari: miniapp/c (chat, 4:5) va miniapp/s (istoriya, 9:16).
+"""“Menga savol bering” rasmlari: miniapp/c (chat, 4:5) va miniapp/s (istoriya, 9:16),
+miniapp/p (Premiumsizlar istoriyasi: “Havola profilimda”).
 
 Ishga tushirish: python3 scripts/questions/gen.py  (pip install rlottie-python pillow; Inter shrifti kerak)
 Savollar va bo‘limlar tgcloud/lib/questions.js dan o‘qiladi.
@@ -133,7 +134,7 @@ def pill(d, cx, cy, text, f, fill, color, pad=30, height=64):
     d.text((cx * K, cy * K), text, font=f, fill=color, anchor='mm')
 
 
-def card(w, h, text, theme, logo, pic_of, story, seed):
+def card(w, h, text, theme, logo, pic_of, story, seed, hint=None):
     stops, accent, marks = THEMES[theme]
     accent = hex_rgb(accent)
     im = background(w, h, stops)
@@ -192,7 +193,7 @@ def card(w, h, text, theme, logo, pic_of, story, seed):
 
     if story:
         def arrows(d):
-            d.text((cx * K, (y + 72) * K), 'Havola pastda', font=font('ExtraBold', 40), fill=(255, 255, 255), anchor='mm')
+            d.text((cx * K, (y + 72) * K), hint, font=font('ExtraBold', 40), fill=(255, 255, 255), anchor='mm')
             for i, a in enumerate((255, 150)):
                 ay = y + 118 + i * 30
                 d.line([((cx - 26) * K, ay * K), (cx * K, (ay + 24) * K), ((cx + 26) * K, ay * K)],
@@ -225,18 +226,19 @@ def main():
             cache[ch, size] = emoji_image(emoji, ch, size)
         return cache[ch, size]
 
-    for folder in ('c', 's'):
+    for folder in ('c', 's', 'p'):
         (ROOT / 'miniapp' / folder).mkdir(parents=True, exist_ok=True)
     texts = ['Savolimga anonim javob bering'] + questions
     for i, text in enumerate(texts):
         theme = group_of.get(i, 0)
-        for folder, w, h, story, q in (('c', 800, 1000, False, 85), ('s', 900, 1600, True, 82)):
-            im = card(w, h, text, theme, logo, pic_of, story, i * 7 + (1 if story else 0))
+        for folder, w, h, story, q in (('c', 800, 1000, False, 85), ('s', 900, 1600, True, 82), ('p', 900, 1600, True, 82)):
+            im = card(w, h, text, theme, logo, pic_of, story, i * 7 + (1 if story else 0),
+                      'Havola profilimda' if folder == 'p' else 'Havola pastda')
             if story:  # istoriya o‘lchami
                 im = im.resize((1080, 1920), Image.LANCZOS)
             im.save(ROOT / 'miniapp' / folder / f'{i}.jpg', 'JPEG', quality=q, optimize=True, progressive=True)
     total = sum(p.stat().st_size for p in (ROOT / 'miniapp').rglob('*.jpg'))
-    print(len(texts), 'ta savol, ikki o‘lchamda;', total // 1024, 'KB')
+    print(len(texts), 'ta savol, uch xil rasm;', total // 1024, 'KB')
 
 
 if __name__ == '__main__':
