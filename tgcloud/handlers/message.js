@@ -14,7 +14,7 @@ import { logAdmin } from '../lib/audit.js';
 import { findUser, noteSpam, isOwner } from '../lib/report.js';
 import { ensureBotProfile } from '../lib/profile.js';
 import { refundGiftPayment } from '../lib/giftsLegacy.js';
-import { openDating, datingInput } from '../lib/dating.js';
+import { openDating, dropPlaceKeyboard, datingInput } from '../lib/dating.js';
 import {
   activatePayment, sendPremium, paySupport, supportReply, handleInput, resolveCode,
   TERMS,
@@ -122,6 +122,9 @@ export default async function handler(message) {
       return sendPanel(chatId);
     }
 
+    // Joylashuv so'ralayotgan paytda boshqa buyruq berilsa, pastdagi tugma yopiladi
+    if (user.inputMode === 'd:region' && text.startsWith('/')) await dropPlaceKeyboard(chatId);
+
     if (text === '/cancel') return showHome(chatId, userId);
     if (text === '/help') return send(chatId, HELP);
     if (text === '/premium') {
@@ -148,7 +151,7 @@ export default async function handler(message) {
 
     if (message.pinned_message) return; // xizmat xabari
 
-    if (user.inputMode && !message.reply_to_message) {
+    if (user.inputMode && (!message.reply_to_message || (message.location && user.inputMode === 'd:region'))) {
       if (user.inputMode.startsWith('d:')) return datingInput(message, user);
       if (user.inputMode.startsWith('gift:')) return showHome(chatId, userId); // olib tashlangan bo'lim
       return handleInput(message, user);

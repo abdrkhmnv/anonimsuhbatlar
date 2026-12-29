@@ -164,8 +164,12 @@ export const profiles = table('profiles', {
   gender: text('gender'), // m | f
   seeking: text('seeking'), // m | f | any
   region: text('region'),
+  city: text('city'), // lib/geo.js dagi kalit
+  latE2: integer('lat_e2'), // gradus × 100; yuborilgan joylashuv ~2 km gacha yaxlitlanadi
+  lonE2: integer('lon_e2'),
+  geoExact: integer('geo_exact').default(0), // 1 = joylashuv yuborilgan, 0 = ro'yxatdan tanlangan
   bio: text('bio'), // '' = o'tkazib yuborilgan
-  photoId: text('photo_id'), // '' = rasmsiz
+  photoId: text('photo_id'), // majburiy
   status: text('status').notNull().default('draft'), // draft | active | hidden | review | blocked | underage
   filterRegion: text('filter_region'),
   filterAge: text('filter_age'),

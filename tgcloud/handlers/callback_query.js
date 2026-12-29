@@ -30,7 +30,7 @@ import {
 } from '../lib/report.js';
 import { editGiftAdmin, confirmGiftRefund, refundGift } from '../lib/giftsLegacy.js';
 import {
-  datingButton, newProfileReports, sendProfileReport, judgeProfile,
+  datingButton, newProfileReports, sendProfileReport, judgeProfile, dropPlaceKeyboard,
 } from '../lib/dating.js';
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
@@ -64,9 +64,13 @@ export default async function handler(query) {
 
   try {
     if (!chatId) return;
-    await touchUser(query.from);
+    const user = await touchUser(query.from);
 
     const [cmd, sub, ...args] = data.split(':');
+    // Joylashuv so'ralayotgan paytda boshqa bo'limga o'tilsa, pastdagi tugma yopiladi
+    if (user?.inputMode === 'd:region' && !(cmd === 'd' && ['rg', 'rgs', 'ct'].includes(sub))) {
+      await dropPlaceKeyboard(chatId);
+    }
 
     // ---------------- HISOBOT PANELI ----------------
     if (cmd === 'hp') {
