@@ -1,12 +1,13 @@
-import { isAdmin, SESSION_MINUTES } from '../lib/config.js';
+import { isAdmin, SESSION_MINUTES, plainText } from '../lib/config.js';
 import { send, fmt, nowSec } from '../lib/ui.js';
 import {
   touchUser, getUser, setReferrer, clearPending,
 } from '../lib/users.js';
 import { resolveSwipe, getAlbum, claimAlbum, addPart, takeLatePart } from '../lib/threads.js';
 import {
-  showHome, openStart, deliver, afterSend, queueAlbum, kindOf, BANNED_TEXT,
+  showHome, openStart, deliver, afterSend, queueAlbum, kindOf, BANNED_TEXT, TEXT_ONLY,
 } from '../lib/flows.js';
+import { questionInput, splitStart } from '../lib/questions.js';
 import { sendPanel, sendChannels, getSession, setSession, aliveCount } from '../lib/admin.js';
 import { missingChannels, showSubscribe, addChannel } from '../lib/subscription.js';
 import { tooFast } from '../lib/moderation.js';
@@ -94,6 +95,7 @@ const HELP =
   '⏸ Pauza va ♻️ yangi havola — /start menyusida.\n' +
   '💎 Qo‘shimcha imkoniyatlar — /premium, shartlari — /terms.\n' +
   '💞 Anketali tanishuv (18+) — /tanishuv.\n' +
+  '✉️ «Menga savol bering» — savol kartochkasi, /start menyusida.\n' +
   `✍️ Xabardan keyin ${SESSION_MINUTES} daqiqa ichida yozganlaringiz o‘sha odamga boradi.`;
 
 export default async function handler(message) {
@@ -141,7 +143,7 @@ export default async function handler(message) {
     if (command === '/start') {
       await ensureBotProfile();
       if (user.isNew && code) {
-        const { user: referrer } = await resolveCode(code);
+        const { user: referrer } = await resolveCode(splitStart(code).code);
         if (referrer && referrer.tgId !== userId) await setReferrer(userId, referrer.tgId);
       }
       return openStart(chatId, userId, code);
@@ -153,6 +155,7 @@ export default async function handler(message) {
 
     if (user.inputMode && (!message.reply_to_message || (message.location && user.inputMode === 'd:region'))) {
       if (user.inputMode.startsWith('d:')) return datingInput(message, user);
+      if (user.inputMode.startsWith('q:')) return questionInput(message, user);
       if (user.inputMode.startsWith('gift:')) return showHome(chatId, userId); // olib tashlangan bo'lim
       return handleInput(message, user);
     }
@@ -162,7 +165,7 @@ export default async function handler(message) {
     const expired = !swipe && !!user.pendingRecipientId &&
       user.pendingExpiresAt != null && Number(user.pendingExpiresAt) < nowSec();
     let route = swipe;
-    const via = swipe ? (swipe.matchId ? `m:${swipe.matchId}` : null) : user.pendingVia;
+    const via = swipe ? (swipe.matchId ? `m:${swipe.matchId}` : swipe.profile ? 'p' : null) : user.pendingVia;
     if (!route && user.pendingRecipientId && !expired) {
       route = {
         targetId: user.pendingRecipientId,
@@ -178,6 +181,7 @@ export default async function handler(message) {
     if (route) {
       if (Number(user.banned) === 1) stop = 'banned';
       else if ((missing = await missingChannels(userId)).length) stop = 'subscribe';
+      else if (via === 'p' && !plainText(message)) stop = 'textonly';
       else if (await tooFast(userId)) {
         stop = 'rate';
         await noteSpam(userId);
@@ -222,6 +226,7 @@ export default async function handler(message) {
       await clearPending(userId);
       return send(chatId, BANNED_TEXT);
     }
+    if (stop === 'textonly') return send(chatId, TEXT_ONLY);
     if (stop === 'subscribe') {
       return showSubscribe(chatId, missing, null, 'Xabaringiz yuborilmadi — obunadan keyin qayta yuboring.');
     }
@@ -243,7 +248,7 @@ export default async function handler(message) {
       });
     }
 
-    const result = await deliver({ message, senderId: userId, targetId, isReply, quoteId, matchId });
+    const result = await deliver({ message, senderId: userId, targetId, isReply, quoteId, matchId, via });
     await afterSend(chatId, userId, result, { targetId, isReply, via });
   } catch (error) {
     console.error('Message handler error:', error?.description || error?.message || error);

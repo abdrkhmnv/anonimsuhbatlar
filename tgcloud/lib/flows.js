@@ -13,8 +13,9 @@ import { isPremium } from './plans.js';
 import { resolveCode, countVisit, countMessage } from './premium.js';
 import { missingChannels, showSubscribe } from './subscription.js';
 import { addLink, takeParts } from './threads.js';
-import { SESSION_MINUTES } from './config.js';
-import { matchSender } from './match.js';
+import { SESSION_MINUTES, plainText } from './config.js';
+import { matchSender, profileSender } from './match.js';
+import { splitStart, questionText } from './questions.js';
 
 const ALBUM_DELAY_SEC = 2; // albomning hamma qismi kelib bo'lishi uchun
 
@@ -44,15 +45,17 @@ export async function showHome(chatId, userId, warning = false) {
     text: '🔗 Ulashish',
     url: `https://t.me/share/url?url=${encodeURIComponent(link)}` +
       `&text=${encodeURIComponent('Menga anonim xabar yuboring! 💬')}`,
+    style: 'success',
   }]];
-  keyboard.push([paused
-    ? { text: '▶️ Xabar qabul qilishni yoqish', callback_data: 'ps:0' }
-    : { text: '⏸ Xabar qabul qilishni to‘xtatish', callback_data: 'ps:1' }]);
-  keyboard.push([{ text: '♻️ Havolani yangilash', callback_data: 'nl:ask' }]);
+  keyboard.push([{ text: '✉️ Menga savol bering', callback_data: 'q:list', style: 'primary' }]);
+  keyboard.push([{ text: '💞 Tanishuv', callback_data: 'd:home', style: 'danger' }]);
   keyboard.push([
-    { text: '💎 Premium', callback_data: 'pm:home' },
-    { text: '💞 Tanishuv', callback_data: 'd:home' },
+    paused
+      ? { text: '▶️ Qabulni yoqish', callback_data: 'ps:0' }
+      : { text: '⏸ To‘xtatish', callback_data: 'ps:1' },
+    { text: '♻️ Yangi havola', callback_data: 'nl:ask' },
   ]);
+  keyboard.push([{ text: '💎 Premium', callback_data: 'pm:home', style: 'primary' }]);
 
   const blockedCount = await countBlocks(userId);
   if (blockedCount > 0) {
@@ -66,11 +69,12 @@ export async function showHome(chatId, userId, warning = false) {
 
 // ---------- /start <kod> ----------
 
-export async function openStart(chatId, userId, code) {
+export async function openStart(chatId, userId, payload) {
   const missing = await missingChannels(userId);
-  if (missing.length) return showSubscribe(chatId, missing, code);
-  if (!code) return showHome(chatId, userId);
+  if (missing.length) return showSubscribe(chatId, missing, payload);
+  if (!payload) return showHome(chatId, userId);
 
+  const { code, ref } = splitStart(payload);
   const { user: recipient, via } = await resolveCode(code);
   if (!recipient) {
     await send(chatId, '⚠️ Bu havola yaroqsiz yoki eskirgan.');
@@ -88,25 +92,47 @@ export async function openStart(chatId, userId, code) {
   }
 
   if (via) await countVisit(via);
+  const question = await questionText(ref, recipient.tgId);
   return showPrompt(chatId, userId, recipient.tgId, {
     targetName: recipient.firstName || 'Foydalanuvchi',
-    via,
+    question,
+    via: question ? `${via || ''}#${ref}` : via,
   });
+}
+
+// pendingVia: havola nomi | 'm:<juftlik>' | 'p' (anketadan) | '<havola>#q1', '#c5' (savolga javob)
+export function parseVia(via) {
+  const [base, question = null] = String(via || '').split('#');
+  return {
+    base: base || null,
+    profile: base === 'p',
+    alias: base && base !== 'p' && !base.startsWith('m:') ? base : null,
+    question,
+  };
 }
 
 export const BANNED_TEXT = '⛔ Qoidabuzarlik sababli anonim xabar yuborishingiz cheklangan.';
 export const PAUSED_TEXT = '⏸ Bu foydalanuvchi hozir yangi anonim xabar qabul qilmayapti.';
+export const TEXT_ONLY = '⚠️ Anketadan faqat oddiy matn yuboriladi: rasm, havola va username mumkin emas.';
+export const CLOSED_PROFILE = '⚠️ Bu anketaga hozir xabar yuborib bo‘lmaydi.';
 
 // ---------- "Xabar yozing" oynasi ----------
 
 export async function showPrompt(chatId, userId, targetId, {
   isReply = false, targetName = null, quoteId = null, via = null, matchName = null,
+  profileName = null, question = null,
 } = {}) {
   const user = await getUser(userId);
   if (user?.pendingExpiresAt == null) await removeMessage(chatId, user?.pendingPromptMessageId);
 
   let text;
-  if (matchName) {
+  if (question) {
+    text = `💬 ${question}\n\n✍️ Javobingizni yozing. U anonim boradi.\n\nBekor qilish uchun /cancel`;
+  } else if (profileName) {
+    text = `✍️ ${profileName} ga anonim xabar yozing.\n\n` +
+      'Faqat matn, havola va username mumkin emas. U Premium bilan anketangizni ko‘rishi mumkin.\n\n' +
+      'Bekor qilish uchun /cancel';
+  } else if (matchName) {
     text = `💞 ${matchName} ga yozing — matn, rasm, video, ovozli xabar, stiker.\n\n` +
       'Bekor qilish uchun /cancel';
   } else if (isReply) {
@@ -158,16 +184,18 @@ export function kindOf(m) {
 }
 
 // Javob tugmalari: ichida faqat xabar raqami bor, yuboruvchi ID'si YO'Q.
-export function deliveredKeyboard(msgId, blocked = false, matchId = null) {
+export function deliveredKeyboard(msgId, blocked = false, matchId = null, fromProfile = false) {
+  const color = (style) => (fromProfile ? { style } : {});
+  const profile = matchId ? `d:prof:${matchId}` : fromProfile ? `d:pm:${msgId}` : null;
   return {
     inline_keyboard: [
-      // Juftlik xabarida anketani qayta ochish (Premium). Anonim xabarlarda bu tugma yo'q.
-      ...(matchId ? [[{ text: '👤 Anketasini ko‘rish 💎', callback_data: `d:prof:${matchId}` }]] : []),
+      // Juftlik va anketa xabarida anketani ochish (Premium). Havola orqali kelgan xabarda bu tugma yo'q.
+      ...(profile ? [[{ text: '👤 Anketasini ko‘rish 💎', callback_data: profile }]] : []),
       [
-        { text: '↩️ Javob berish', callback_data: `r:${msgId}` },
+        { text: '↩️ Javob berish', callback_data: `r:${msgId}`, ...color('primary') },
         blocked
           ? { text: '🔓 Blokdan chiqarish', callback_data: `u:${msgId}` }
-          : { text: '🚫 Bloklash', callback_data: `b:${msgId}` },
+          : { text: '🚫 Bloklash', callback_data: `b:${msgId}`, ...color('danger') },
       ],
       [{ text: '🚩 Shikoyat qilish', callback_data: `rp:${msgId}` }],
     ],
@@ -195,12 +223,21 @@ async function refusal(senderId, targetId, isReply) {
 // Natija: { ok: true, msgId } yoki { ok: false, reason: 'unsupported' | 'blocked_by_user' | 'bot_blocked' }
 
 export async function deliver({
-  message, senderId, targetId, isReply, quoteId = null, follower = false, matchId = null,
+  message, senderId, targetId, isReply, quoteId = null, follower = false, matchId = null, via = null,
 }) {
   const kind = kindOf(message);
   if (!kind) return { ok: false, reason: 'unsupported' };
 
+  const { profile, question } = parseVia(via);
   const reason = await refusal(senderId, targetId, isReply);
+  // Anketadan yozishda sabab aytilmaydi: aks holda kim bloklaganini anketalardan topib olish mumkin
+  let from = null;
+  if (profile) {
+    if (reason === 'banned') return { ok: false, reason };
+    from = reason ? null : await profileSender(senderId, targetId);
+    if (!from) return { ok: false, reason: 'closed' };
+    if (!plainText(message)) return { ok: false, reason: 'text_only' };
+  }
   if (reason) return { ok: false, reason };
   // Juftlik xabarida yuboruvchining anketadagi ismi ko'rinadi
   const partner = matchId ? await matchSender(matchId, senderId, targetId) : null;
@@ -216,11 +253,15 @@ export async function deliver({
     isReply: isReply ? 1 : 0,
     senderMessageId: message.message_id,
     matchId,
+    profileId: from?.id ?? null,
   }).returning({ id: messages.id });
 
   const msgId = row.id;
-  const markup = deliveredKeyboard(msgId, false, matchId);
+  const markup = deliveredKeyboard(msgId, false, matchId, !!from);
+  const asked = await questionText(question, targetId);
   const header = partner ? `💞 ${partner}:\n\n`
+    : from ? '✉️ Anketangizga anonim xabar:\n\n'
+    : asked ? `💬 Savolingizga javob: ${asked}\n\n`
     : isReply ? '↩️ Sizga javob keldi!\n\n' : '📨 Sizda yangi anonim xabar bor!\n\n';
   await loadEmoji();
   const headerEntities = customEmojiEntities(header);
@@ -261,6 +302,7 @@ export async function deliver({
             ...headerEntities,
             ...(message.entities || []).map((e) => ({ ...e, offset: e.offset + header.length })),
           ],
+          ...(from ? { link_preview_options: { is_disabled: true } } : {}),
           reply_markup: markup,
           ...quote,
         });
@@ -310,7 +352,9 @@ export async function deliver({
 // Har bir rasm/video alohida yangilanish bo'lib keladi. Birinchisi 'album' vazifasini navbatga
 // qo'yadi, vazifa yig'ilgan qismlarni copyMessages bilan bitta albom qilib yuboradi.
 
-async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts, matchId = null }) {
+async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts, matchId = null, via = null }) {
+  const { profile, question } = parseVia(via);
+  if (profile) return { ok: false, reason: 'text_only' };
   const reason = await refusal(senderId, targetId, isReply);
   if (reason) return { ok: false, reason };
   const partner = matchId ? await matchSender(matchId, senderId, targetId) : null;
@@ -339,7 +383,8 @@ async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts, match
     copies = (await api.copyMessages({ chat_id: targetId, from_chat_id: senderId, message_ids: ids }))
       .map((c) => c.message_id);
     // Albomga tugma qo'yib bo'lmaydi — tugmalar ostidagi alohida xabarda
-    const title = partner ? `💞 ${partner}` : isReply ? '↩️ Sizga javob keldi!' : '📨 Sizda yangi anonim xabar bor!';
+    const asked = await questionText(question, targetId);
+    const title = partner ? `💞 ${partner}` : asked ? `💬 Savolingizga javob: ${asked}` : isReply ? '↩️ Sizga javob keldi!' : '📨 Sizda yangi anonim xabar bor!';
     head = await send(targetId, title, {
       reply_markup: deliveredKeyboard(msgId, false, matchId),
       reply_parameters: { message_id: quoteId || copies[0], allow_sending_without_reply: true },
@@ -366,7 +411,7 @@ export async function flushAlbum({
   try {
     const parts = await takeParts(key);
     if (!parts.length) return null;
-    const result = await deliverAlbum({ senderId, targetId, isReply, quoteId, parts, matchId });
+    const result = await deliverAlbum({ senderId, targetId, isReply, quoteId, parts, matchId, via });
     return await afterSend(chatId, senderId, result, { targetId, isReply, via });
   } catch (e) {
     console.error('album', e?.description || e?.message || e);
@@ -387,8 +432,10 @@ export async function queueAlbum(input) {
 
 export async function afterSend(chatId, userId, result, { targetId, isReply, via = null }) {
   const user = await getUser(userId);
+  const { base, profile, alias, question } = parseVia(via);
 
   if (!result.ok) {
+    if (result.reason === 'text_only') return send(chatId, TEXT_ONLY);
     if (result.reason === 'unsupported') {
       return send(chatId,
         '⚠️ Bu turdagi xabarni yuborib bo‘lmaydi.\n\n' +
@@ -401,6 +448,7 @@ export async function afterSend(chatId, userId, result, { targetId, isReply, via
     }
     if (result.reason === 'banned') return send(chatId, BANNED_TEXT);
     if (result.reason === 'paused') return send(chatId, PAUSED_TEXT);
+    if (result.reason === 'closed') return send(chatId, CLOSED_PROFILE);
     if (result.reason === 'unmatched') return send(chatId, '💔 Bu juftlik yopilgan, xabar yuborilmadi.');
     if (result.reason === 'blocked_by_user') {
       return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
@@ -413,21 +461,31 @@ export async function afterSend(chatId, userId, result, { targetId, isReply, via
     await removeMessage(chatId, user.pendingPromptMessageId);
   }
 
+  let markup = sentKeyboard(result.msgId);
+  if (profile) {
+    markup = { inline_keyboard: [[
+      { text: '✉️ Yana yozish', callback_data: `a:${result.msgId}`, style: 'primary' },
+      { text: '🔍 Keyingi anketa', callback_data: 'd:next', style: 'success' },
+    ]] };
+  } else if (question) {
+    markup.inline_keyboard.push([{ text: '🔗 O‘z havolamni olish', callback_data: 'me', style: 'success' }]);
+  }
   const done = await send(chatId,
-    (isReply ? '✅ Javobingiz yuborildi!' : '✅ Xabaringiz yuborildi!') +
+    (isReply || question ? '✅ Javobingiz yuborildi!' : '✅ Xabaringiz yuborildi!') +
     `\n\nYana yozsangiz, ${SESSION_MINUTES} daqiqa ichida shu odamga boradi.`,
-    { reply_markup: sentKeyboard(result.msgId) });
+    { reply_markup: markup });
 
-  if (via && !via.startsWith('m:')) await countMessage(via);
+  if (alias) await countMessage(alias);
   await addLink(chatId, done.message_id, result.msgId);
   await setPending(userId, {
     recipientId: targetId,
     isReply,
     promptMessageId: done.message_id,
     expiresAt: nowSec() + SESSION_MINUTES * 60,
-    via,
+    via: base, // savol sarlavhasi faqat birinchi javobda
   });
-  if (!isReply) await autoReply(chatId, userId, targetId, result.msgId);
+  // Avto javobda Telegram ismi bor — anketadan yozganga u ko'rsatilmaydi
+  if (!isReply && !profile) await autoReply(chatId, userId, targetId, result.msgId);
   return done;
 }
 

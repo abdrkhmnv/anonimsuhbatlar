@@ -128,9 +128,8 @@ def arc(cx, cy, rad, a0, a1, n=5):
     return path(pts, False, tan)
 
 
-# ---------- emojilar: minimalist chiziqli uslub ----------
-# Bir xil qalinlikdagi chiziq, bitta rang. To'plam needs_repainting bilan yaratiladi, shuning uchun
-# Telegram emojini matn rangiga bo'yaydi (yorug' mavzuda qora, tungi mavzuda oq).
+# ---------- emojilar: shakl va harakat ----------
+# Avval bir xil qalinlikdagi chiziq bilan chiziladi, keyin neon() uni rangli neonga aylantiradi.
 C = '#7C5CFF'  # bo'yalmaydigan joylar uchun zaxira rang
 W = 36
 E = []
@@ -786,6 +785,66 @@ def _globe():
     return [meridian, layer(pen(seg((66, 256), (446, 256)), w=28), pen(circle()))]
 
 
+# ---------- neon uslubi ----------
+# Har bir chiziq ikki qavat: rangli naycha va uning ichidagi oq o'zak. Orqada yog'du (soya) yo'q.
+# Oq o'zak bir marta o'chib, qayta chizilib chiqadi; rangli naycha joyida qoladi.
+PINK, ROSE, AZURE, MINT = '#FF5C9F', '#EC5FD0', '#24C4FF', '#1FDB95'
+LILAC, SUN, EMBER = '#9C78FF', '#FFBA12', '#FF7A2E'
+TINT = {
+    **dict.fromkeys(['❤️', '🌹', '💌', '⛔', '❌', '🚫', '🚩', '👎', '💔'], PINK),
+    **dict.fromkeys(['💞', '🎁', '👩'], ROSE),
+    **dict.fromkeys(['✅', '🟢', '▶️', '➕', '🔓'], MINT),
+    **dict.fromkeys(['🔍', '🔗', '📨', '✉️', '💎', '📤', '🌍', '📷', 'ℹ️', '➡️', '⬅️', '↩️', '👉', '👆', '👨'], AZURE),
+    **dict.fromkeys(['⭐', '👑', '✨', '🌙', '⚠️', '😅', '😔', '🎂', '⏳', '⌛', '📍'], SUN),
+    **dict.fromkeys(['🔥', '🦊', '📢', '📣', '🎉', '🆕'], EMBER),
+}  # qolganlari — binafsha (LILAC)
+
+
+def redraw():
+    return trim(anim([(0, 100), (44, 100), (45, 0), (96, 100), (F, 100)], ease=.35))
+
+
+def neon_group(items, kind, main):
+    """Guruh ichidagi bo'yoqlarni bitta neon qavatiga moslaydi: kind = core | tube."""
+    shapes = [x for x in items if x['ty'] in ('sh', 'el', 'rc')]
+    out = []
+    drawn = any(x['ty'] == 'tm' for x in items)
+    for x in items:
+        if x['ty'] == 'gr':
+            out.append({'ty': 'gr', 'it': neon_group(x['it'], kind, main)})
+        elif x['ty'] == 'st':
+            w = x['w']['k']
+            if kind == 'tube':
+                out.append(stroke(main, w * .95))
+            else:
+                if not drawn:
+                    out.append(redraw())
+                out.append(stroke(WHITE, w * .32))
+        elif x['ty'] == 'fl':
+            if kind == 'tube':
+                out.append(fill(main))
+            elif all(sh['ty'] == 'el' for sh in shapes):
+                for sh in shapes:  # nuqtaning o'rtasida kichik oq o'zak
+                    out[out.index(sh)] = {**sh, 's': static([v * .42 for v in sh['s']['k']])}
+                out.append(fill(WHITE))
+        else:
+            out.append(x)
+    return out
+
+
+def neon(ch, layers):
+    main = TINT.get(ch, LILAC)
+    pulse = anim([(0, [100, 100, 100]), (96, [100, 100, 100]), (106, [106, 106, 100]), (F, [100, 100, 100])])
+    out = []
+    for kind in ('core', 'tube'):
+        for lay in layers:
+            copy = {**lay, 'shapes': neon_group(lay['shapes'], kind, main)}
+            if copy['ks']['s'] == static([100, 100, 100]):
+                copy['ks'] = {**copy['ks'], 's': pulse}
+            out.append(copy)
+    return out
+
+
 # ---------- logo ----------
 def logo_layers():
     mask = smooth([(112, 236), (150, 190), (218, 194), (256, 216), (294, 194), (362, 190), (400, 236), (372, 292), (312, 302), (256, 270), (200, 302), (140, 292)], True, .17)
@@ -807,6 +866,15 @@ def tgs(data):
     return gzip.compress(json.dumps(data, separators=(',', ':')).encode(), 9, mtime=0)
 
 
+def over(im, pic, at):
+    """rlottie rangni alfaga ko'paytirib beradi: fon ustiga shunday qo'yiladi."""
+    from PIL import Image, ImageChops
+    box = (*at, at[0] + pic.width, at[1] + pic.height)
+    keep = ImageChops.invert(pic.getchannel('A'))
+    under = ImageChops.multiply(im.crop(box), Image.merge('RGB', [keep] * 3))
+    im.paste(ImageChops.add(under, pic.convert('RGB')), box)
+
+
 def main():
     from PIL import Image, ImageDraw
     from rlottie_python import LottieAnimation
@@ -815,7 +883,7 @@ def main():
         a = LottieAnimation.from_data(json.dumps(data))
         return a.render_pillow_frame(frame_num=t, width=size, height=size).convert('RGBA')
 
-    built = [(ch, lottie(fn())) for ch, fn in E]
+    built = [(ch, lottie(neon(ch, fn()))) for ch, fn in E]
     packed = [(ch, tgs(d)) for ch, d in built]
     too_big = [ch for ch, b in packed if len(b) > 60000]
     assert not too_big, too_big
@@ -832,7 +900,7 @@ def main():
     (ROOT / 'tgcloud/lib/emoji_assets.js').write_text(js)
     print(len(E), 'emoji,', sum(len(b) for _, b in packed) // 1024, 'KB; eng kattasi', max(len(b) for _, b in packed), 'B; fayl', len(js) // 1024, 'KB')
 
-    if len(sys.argv) > 1:  # ko'rik: Telegram kabi matn rangiga bo'yab, yorug' va tungi fonda
+    if len(sys.argv) > 1:  # ko'rik: yorug' va tungi fonda
         out = pathlib.Path(sys.argv[1])
         out.mkdir(parents=True, exist_ok=True)
         big.save(out / 'logo.jpg', quality=92)
@@ -844,14 +912,12 @@ def main():
             im = Image.new('RGB', (cols * cell + 16, rows * cell * 2 + 32), (255, 255, 255))
             ImageDraw.Draw(im).rectangle((0, rows * cell + 16, im.width, im.height), fill=(23, 33, 43))
             for i, a in enumerate(players):
-                alpha = a.render_pillow_frame(frame_num=t, width=size, height=size).convert('RGBA').getchannel('A')
-                for y0, ink in ((8, (20, 20, 24)), (rows * cell + 24, (255, 255, 255))):
-                    im.paste(ink, (8 + (i % cols) * cell + 12, y0 + (i // cols) * cell + 12), alpha)
+                pic = a.render_pillow_frame(frame_num=t, width=size, height=size).convert('RGBA')
+                for y0 in (8, rows * cell + 24):
+                    over(im, pic, (8 + (i % cols) * cell + 12, y0 + (i // cols) * cell + 12))
             return im
 
-        frames = [sheet(t) for t in range(0, F, 4)]
-        frames[0].save(out / 'Minimalist emojilar.gif', save_all=True, append_images=frames[1:], duration=67, loop=0)
-        for t in (0, 30, 100):
+        for t in (0, 30, 70):
             sheet(t).save(out / f'sheet{t}.png')
 
 

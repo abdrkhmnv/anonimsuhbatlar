@@ -11,7 +11,7 @@ import { edit, botUsername } from './ui.js';
 const TITLE = 'Anonim Suhbatlar';
 const TASK = 'installBrand';
 const LOCK_SECONDS = 90;
-const setName = async () => `anonim_minimal_by_${await botUsername()}`;
+const setName = async () => `anonim_neon_by_${await botUsername()}`;
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -52,13 +52,13 @@ const sticker = (i) => ({
 
 // Telegram to‘plam ro‘yxatini kechroq yangilashi mumkin: o‘zimiz sanagan son ham hisobga olinadi
 async function uploaded() {
-  const row = await db.select().from(settings).where(eq(settings.key, 'brand_count')).get();
+  const row = await db.select().from(settings).where(eq(settings.key, 'brand_neon')).get();
   return Number(row?.value || 0);
 }
 
 async function setUploaded(n) {
   const value = String(n);
-  await db.insert(settings).values({ key: 'brand_count', value })
+  await db.insert(settings).values({ key: 'brand_neon', value })
     .onConflictDoUpdate({ target: settings.key, set: { value } }).run();
 }
 
@@ -87,7 +87,7 @@ async function uploadEmoji() {
         name,
         title: TITLE,
         sticker_type: 'custom_emoji',
-        needs_repainting: true, // Telegram emojini matn rangiga bo'yaydi
+        needs_repainting: false, // neon ranglari o‘z holicha qoladi
         stickers: [sticker(0)],
       });
       count = 1;

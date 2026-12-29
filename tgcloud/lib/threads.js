@@ -38,6 +38,7 @@ export async function resolveSwipe(message, userId) {
     return {
       targetId: msg.recipientId, isReply: Number(msg.isReply) === 1, quoteId: msg.deliveredMessageId,
       matchId: msg.matchId || null,
+      profile: !!msg.profileId && Number(msg.isReply) !== 1,
     };
   }
   return null;

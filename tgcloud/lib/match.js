@@ -20,3 +20,14 @@ export async function matchSender(matchId, senderId, targetId) {
   const sender = rows.find((r) => Number(r.user_id) === Number(senderId));
   return `${sender.name}, ${sender.age}`;
 }
+
+// Anketadan juftliksiz yozish: ikkala anketa faol va qabul qiluvchi yuboruvchini yopmagan bo‘lsa —
+// yuboruvchining anketasi qaytadi.
+export async function profileSender(senderId, targetId) {
+  const rows = await db.all('SELECT id, user_id, status FROM profiles WHERE user_id IN (:a, :c)',
+    { ':a': senderId, ':c': targetId });
+  if (rows.length !== 2 || rows.some((r) => r.status !== 'active')) return null;
+  const blocked = await db.get(`SELECT 1 AS x FROM likes WHERE from_id = :f AND to_id = :t AND action = 'block'`,
+    { ':f': targetId, ':t': senderId });
+  return blocked ? null : rows.find((r) => Number(r.user_id) === Number(senderId));
+}

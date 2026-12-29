@@ -9,6 +9,8 @@ import {
 import { showHome, showPrompt, deliveredKeyboard, sentKeyboard } from '../lib/flows.js';
 import { openStart } from '../lib/flows.js';
 import { getMessage } from '../lib/threads.js';
+import { questionButton } from '../lib/questions.js';
+import { profileName } from '../lib/dating.js';
 import { missingChannels, removeChannel } from '../lib/subscription.js';
 import {
   createReport, newReports, sendReportCard, banByReport, rejectReport, unbanByReport,
@@ -324,6 +326,15 @@ export default async function handler(query) {
       return null;
     }
 
+    // Savol kartochkalari
+    if (cmd === 'q') return await questionButton({ chatId, userId, sub, answer });
+
+    // O'z havolasini olish (tasdiq xabari chatda qoladi)
+    if (cmd === 'me') {
+      await answer();
+      return showHome(chatId, userId);
+    }
+
     // Anketali tanishuv
     if (cmd === 'd') return await datingButton({ chatId, messageId, userId, sub, args, answer });
 
@@ -402,6 +413,12 @@ export default async function handler(query) {
       if (!target) return answer('⚠️ Foydalanuvchi topilmadi.', true);
       await answer();
       await removeMessage(chatId, messageId);
+      // Anketadan yozilgan bo'lsa, Telegram ismi emas, anketadagi ism ko'rinadi
+      if (msg.profileId && Number(msg.isReply) !== 1) {
+        return showPrompt(chatId, userId, msg.recipientId, {
+          profileName: await profileName(msg.recipientId), via: 'p',
+        });
+      }
       return showPrompt(chatId, userId, msg.recipientId, {
         isReply: Number(msg.isReply) === 1,
         targetName: Number(msg.isReply) === 1 ? null : (target.firstName || 'Foydalanuvchi'),
@@ -440,7 +457,7 @@ export default async function handler(query) {
         await tg('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: messageId,
-          reply_markup: deliveredKeyboard(msg.id, cmd === 'b', msg.matchId),
+          reply_markup: deliveredKeyboard(msg.id, cmd === 'b', msg.matchId, !!msg.profileId),
         });
       } catch (_) {}
       return;
