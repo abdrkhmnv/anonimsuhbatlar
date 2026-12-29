@@ -22,3 +22,10 @@ export const RUN_BUDGET_MS = 12000;
 // Bir martada nechta foydalanuvchiga parallel yuboriladi
 // (Telegram limiti: ~30 xabar/soniya).
 export const BATCH_SIZE = 25;
+
+// Havola va username: reklama va firibgarlikning asosiy yo‘li
+export const CONTACT = /(https?:\/\/|t\.me\/|telegram\.me\/|www\.|@\w{4,})/i;
+
+// Anketadan yozilgan xabar faqat oddiy matn bo‘ladi: rasm, havola, username va raqamsiz
+const RICH = new Set(['url', 'text_link', 'mention', 'text_mention', 'email', 'phone_number']);
+export const plainText = (m) => !!m.text && !CONTACT.test(m.text) && !(m.entities || []).some((e) => RICH.has(e.type));

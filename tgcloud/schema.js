@@ -53,6 +53,7 @@ export const messages = table('messages', {
   deliveredMessageId: integer('delivered_message_id'),
   albumIds: text('album_ids'), // albom bo'lsa: yuboruvchi chatidagi xabar raqamlari (JSON)
   matchId: integer('match_id'), // tanishuv juftligi ichidagi xabar (anonim havola xabarida bo'sh)
+  profileId: integer('profile_id'), // anketadan yozilgan xabar: yuboruvchining anketasi (havola xabarida bo'sh)
 }, (t) => ({
   recipientIdx: index('idx_messages_recipient').on(t.recipientId),
   senderIdx: index('idx_messages_sender').on(t.senderId),
@@ -244,4 +245,12 @@ export const broadcasts = table('broadcasts', {
   lockedUntil: integer('locked_until').notNull().default(0),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
   finishedAt: integer('finished_at', { mode: 'timestamp' }),
+});
+
+// “Menga savol bering”: foydalanuvchi o‘zi yozgan savollar
+export const questions = table('questions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull(),
+  text: text('text').notNull(),
+  createdAt: integer('created_at').notNull(),
 });

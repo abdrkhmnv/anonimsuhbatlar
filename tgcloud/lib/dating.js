@@ -2,17 +2,17 @@
 // Moslikdan keyingi yozishma oddiy xabar yetkazish yo'lidan o'tadi (flows.js),
 // Telegram ID va username hech qayerda ko'rsatilmaydi.
 import { api, db } from 'sdk';
-import { ADMIN_IDS } from './config.js';
+import { ADMIN_IDS, CONTACT } from './config.js';
 import { send, edit, removeMessage, nowSec, cut, fmtDate, isUnreachableError } from './ui.js';
 import { tg, loadEmoji, customEmojiEntities } from './emoji.js';
-import { getUser, clearPending, setBotBlocked } from './users.js';
+import { getUser, clearPending, setBotBlocked, isBlockedBy } from './users.js';
 import { setInput } from './premium.js';
 import { missingChannels, showSubscribe } from './subscription.js';
-import { claimAlbum } from './threads.js';
-import { myMatch } from './match.js';
+import { claimAlbum, getMessage } from './threads.js';
+import { myMatch, profileSender } from './match.js';
 import { CITIES, cityByKey, coords, distanceText, locate } from './geo.js';
 import { isPremium } from './plans.js';
-import { showPrompt, showHome } from './flows.js';
+import { showPrompt, showHome, CLOSED_PROFILE } from './flows.js';
 import { logAdmin } from './audit.js';
 
 // Tartib: poytaxt, Qoraqalpog‘iston, so‘ng viloyatlar
@@ -36,10 +36,9 @@ const NOTIFY_GAP = 10 * 60; // bir odamga "yoqdingiz" xabari ko'pi bilan shu ora
 const REVIEW_AFTER = 3; // shuncha odam shikoyat qilsa, anketa tekshiruvgacha yashiriladi
 const PAGE = 8;
 
-// Havola va username: reklama va firibgarlikning asosiy yo'li
-const CONTACT = /(https?:\/\/|t\.me\/|telegram\.me\/|www\.|@\w{4,})/i;
+const CONTACTS_PER_DAY = 20; // juftliksiz yozish: bir kunda shuncha yangi anketaga
 
-const b = (text, data) => ({ text, callback_data: data });
+const b = (text, data, style) => ({ text, callback_data: data, ...(style ? { style } : {}) });
 const menuRow = [b('⬅️ Tanishuv', 'd:home')];
 const kb = (rows) => ({ reply_markup: { inline_keyboard: rows } });
 const chunk = (list, size) => list.reduce((rows, x, i) => (i % size ? rows[rows.length - 1].push(x) : rows.push([x]), rows), []);
@@ -274,7 +273,19 @@ const RULES =
   '• Siz ❤️ bosgan odam Premium’da buni ko‘rishi mumkin.\n' +
   '• Rasm majburiy.\n' +
   '• Faqat 18 yoshdan kattalar. Birovning rasmi, haqorat va reklama taqiqlanadi.\n' +
-  '• Bu anonim havolangizdan alohida: anonim yozganingiz anketaga bog‘lab ko‘rsatilmaydi.';
+  '• Anketadan anonim xabar yozsangiz, qabul qiluvchi Premium’da anketangizni ko‘rishi mumkin.\n' +
+  '• Havola orqali yozgan anonim xabaringiz anketangizga bog‘lab ko‘rsatilmaydi.';
+
+const TERMS_18 =
+  '📄 TANISHUV SHARTLARI\n\n' +
+  '1. Faqat 18 yoshdan kattalar.\n' +
+  '2. Faqat o‘zingizning yoki o‘zingiz tanlagan neytral rasm. Yalang‘och va begona rasm taqiqlanadi.\n' +
+  '3. Haqorat, tahdid, firibgarlik va reklama taqiqlanadi.\n' +
+  '4. Rasm, ism, yosh, hudud va taxminiy masofa boshqalarga ko‘rinadi.\n' +
+  '5. Like bossangiz yoki xabar yozsangiz, qabul qiluvchi anketangizni ko‘rishi mumkin.\n' +
+  '6. Qoidani buzgan hisob yopiladi.';
+
+export const profileName = async (userId) => (await getProfile(userId))?.name || 'Foydalanuvchi';
 
 export async function openDating(chatId, userId) {
   const user = await getUser(userId);
@@ -285,7 +296,7 @@ export async function openDating(chatId, userId) {
   const p = await getProfile(userId);
   if (!p || (p.status === 'draft' && !p.name)) {
     await clearPending(userId);
-    return send(chatId, RULES, kb([[b('✅ Anketa to‘ldirish', 'd:new')]]));
+    return send(chatId, RULES, kb([[b('✅ Anketa to‘ldirish', 'd:terms', 'success')]]));
   }
   if (p.status === 'underage') return send(chatId, '⛔ Tanishuv bo‘limi faqat 18 yoshdan kattalar uchun.');
   if (p.status === 'blocked') return send(chatId, '⛔ Anketangiz admin tomonidan yopilgan.');
@@ -307,12 +318,13 @@ async function showMine(chatId, userId) {
   return sendCard(chatId, p, {
     header: state,
     rows: [
-      [b('🔍 Qidirish', 'd:find:any')],
-      [b(`👩 Qiz qidirish${lock}`, 'd:find:f'), b(`👨 Yigit qidirish${lock}`, 'd:find:m')],
+      [b('🔍 Qidirish', 'd:find:any', 'success')],
+      [b(`👩 Qiz qidirish${lock}`, 'd:find:f', 'primary'), b(`👨 Yigit qidirish${lock}`, 'd:find:m', 'primary')],
       [b(`⚙️ Filtr${lock}`, 'd:flt')],
       [b(`❤️ Yoqtirganlar${liked ? ` (${liked})` : ''}${lock}`, 'd:likes'), b('💬 Juftliklar', 'd:matches:1')],
       [b('✏️ Tahrirlash', 'd:edit'),
         p.status === 'hidden' ? b('👁 Ko‘rsatish', 'd:show') : b('🙈 Yashirish', 'd:hide')],
+      [b('📄 Foydalanish shartlari', 'd:terms')],
       [b('🗑 Anketani o‘chirish', 'd:del')],
     ],
   });
@@ -373,10 +385,52 @@ async function member(chatId, userId) {
   return null;
 }
 
-const actions = (id, from) => [
-  [b('❤️ Yoqdi', `d:like:${id}${from}`), b('👎 Keyingisi', `d:pass:${id}${from}`)],
+const actions = (id, from, liked = false) => [
+  [liked ? b('✅ Like bosilgan', 'd:liked') : b('❤️ Yoqdi', `d:like:${id}${from}`, 'danger'),
+    b('👎 Keyingisi', `d:pass:${id}${from}`, 'success')],
+  [b('✉️ Anonim xabar yuborish', `d:msg:${id}`, 'primary')],
   [b('🚩 Shikoyat', `d:rep:${id}${from}`), ...menuRow],
 ];
+
+const myAction = async (fromId, toId) => (await db.get('SELECT action FROM likes WHERE from_id = :f AND to_id = :t',
+  { ':f': fromId, ':t': toId }))?.action;
+
+// Juftliksiz anonim xabar: kartadan yozish oynasi ochiladi
+async function writeTo(chatId, userId, profileId, answer) {
+  const me = await member(chatId, userId);
+  if (!me) return answer();
+  const target = await getById(profileId);
+  if (me.status !== 'active') return answer('🙈 Yozish uchun anketangiz ko‘rinib turishi kerak.', true);
+  if (!target || Number(target.user_id) === Number(userId) || !(await profileSender(userId, target.user_id)) ||
+    (await isBlockedBy(target.user_id, userId)) || Number((await getUser(target.user_id))?.paused) === 1) {
+    return answer(CLOSED_PROFILE, true);
+  }
+  const day = await db.all(`SELECT DISTINCT recipient_id AS id FROM messages
+    WHERE sender_id = :u AND profile_id IS NOT NULL
+      AND (CASE WHEN created_at > 100000000000 THEN created_at / 1000 ELSE created_at END) > :s`,
+  { ':u': userId, ':s': nowSec() - 86400 });
+  if (day.length >= CONTACTS_PER_DAY && !day.some((r) => Number(r.id) === Number(target.user_id))) {
+    return answer(`Bir kunda ${CONTACTS_PER_DAY} tadan ortiq yangi anketaga yozib bo‘lmaydi.`, true);
+  }
+  await answer();
+  return showPrompt(chatId, userId, target.user_id, { profileName: target.name, via: 'p' });
+}
+
+// Anketadan yozgan odamning anketasi (Premium)
+async function showWriter(chatId, userId, msgId, answer) {
+  const msg = await getMessage(msgId);
+  if (!msg?.profileId || Number(msg.recipientId) !== Number(userId)) return answer('⚠️ Xabar topilmadi.', true);
+  await answer();
+  const me = await member(chatId, userId);
+  if (!me) return null;
+  if (!(await premium(userId))) return offer(chatId, 'Sizga yozgan odamning anketasini ko‘rish.');
+  const p = await getById(msg.profileId);
+  if (!p || Number(p.user_id) !== Number(msg.senderId) || ['blocked', 'underage'].includes(p.status)) {
+    return send(chatId, '⚠️ Bu anketa yopilgan.', kb([menuRow]));
+  }
+  const liked = (await myAction(userId, p.user_id)) === 'like';
+  return sendCard(chatId, p, { header: '✉️ Sizga yozgan anketa:', rows: actions(p.id, '', liked), viewer: me });
+}
 
 async function showNext(chatId, userId) {
   const me = await member(chatId, userId);
@@ -566,6 +620,14 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
   };
 
   if (sub === 'home') { await answer(); await clearPending(userId); return openDating(chatId, userId); }
+  if (sub === 'terms') {
+    await answer();
+    const mine = await getProfile(userId);
+    return send(chatId, TERMS_18, kb([
+      ...(mine?.name ? [] : [[b('✅ Roziman', 'd:new', 'success')]]), menuRow,
+    ]));
+  }
+  if (sub === 'liked') return answer('✅ Like allaqachon bosilgan');
   if (sub === 'new') {
     await answer();
     const user = await getUser(userId);
@@ -663,7 +725,9 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
   }
 
   // Qidiruv
-  if (sub === 'next') { await answer(); return showNext(chatId, userId); }
+  if (sub === 'next') { await answer(); await clearPending(userId); return showNext(chatId, userId); }
+  if (sub === 'msg') return writeTo(chatId, userId, Number(args[0]), answer);
+  if (sub === 'pm') return showWriter(chatId, userId, Number(args[0]), answer);
   if (sub === 'find') {
     if (!Object.hasOwn(MODES, args[0])) return answer();
     await answer();
@@ -705,12 +769,19 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
       const n = Number((await db.get(`SELECT count(*) AS n FROM likes
         WHERE from_id = :u AND action = 'like' AND created_at > :s`, { ':u': userId, ':s': nowSec() - 86400 }))?.n);
       if (n >= LIKES_PER_DAY) return answer(`Bir kunda ${LIKES_PER_DAY} tadan ortiq ❤️ bosib bo‘lmaydi.`, true);
-      await answer('❤️');
-      await clear();
-      await like(me, target);
-      return back();
+      await answer('❤️ Like bosildi');
+      // Karta qoladi: tugma «Like bosilgan»ga o‘zgaradi, keyingisiga o‘zingiz o‘tasiz
+      try {
+        await tg('editMessageReplyMarkup', {
+          chat_id: chatId,
+          message_id: messageId,
+          reply_markup: { inline_keyboard: actions(target.id, args[1] === 'l' ? ':l' : '', true) },
+        });
+      } catch (_) {}
+      return like(me, target);
     } else {
-      await mark(userId, target.user_id, 'pass');
+      // Like bosilgan anketadan o‘tish like’ni bekor qilmaydi
+      if ((await myAction(userId, target.user_id)) !== 'like') await mark(userId, target.user_id, 'pass');
       await answer();
     }
     await clear();
