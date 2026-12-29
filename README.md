@@ -28,7 +28,7 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 
 ## 💞 Anketali tanishuv (18+) — `/tanishuv`
 
-- Anketa: ism, yosh, jins, kimni qidirishi, viloyat, qisqa matn va rasm (matn va rasm ixtiyoriy)
+- Anketa: ism, yosh, jins, kimni qidirishi, viloyat, rasm (majburiy) va qiziqishlar (ixtiyoriy)
 - Qidiruv ikki tomonlama moslik bo‘yicha; viloyat va yosh filtri bor
 - ❤️ o‘zaro bo‘lsa juftlik ochiladi va yozishma bot ichida ketadi — Telegram username va raqam ko‘rsatilmaydi
 - 18 yoshdan kichik deb yozgan odamga bo‘lim yopiladi

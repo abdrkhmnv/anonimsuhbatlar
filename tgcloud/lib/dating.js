@@ -79,6 +79,8 @@ async function sendCard(chatId, p, { header = '', rows = [] } = {}) {
 
 const ORDER = ['name', 'age', 'gender', 'seeking', 'region', 'bio', 'photo'];
 const value = (p, field) => p[COLUMNS[field]];
+// Qiziqishlar o'tkazib yuborilishi mumkin ('' saqlanadi), rasm esa majburiy
+const empty = (p, field) => (field === 'photo' ? !value(p, field) : value(p, field) == null);
 
 async function ask(chatId, userId, field) {
   if (['name', 'age', 'bio', 'photo'].includes(field)) await setInput(userId, `d:${field}`);
@@ -102,12 +104,11 @@ async function ask(chatId, userId, field) {
   }
   if (field === 'bio') {
     return send(chatId,
-      `📝 O‘zingiz haqingizda qisqacha yozing: qiziqishlar, kimni izlayapsiz (${BIO_MAX} belgigacha).`,
+      `📝 Qiziqishlaringizni yozing (ixtiyoriy, ${BIO_MAX} belgigacha).`,
       kb([[b('➡️ O‘tkazib yuborish', 'd:skip:bio')]]));
   }
   return send(chatId,
-    '📷 Anketa uchun rasm yuboring. Faqat o‘zingizning yoki o‘zingiz tanlagan neytral rasm bo‘lsin.',
-    kb([[b('➡️ Rasmsiz davom etish', 'd:skip:photo')]]));
+    '📷 Anketa uchun rasm yuboring (majburiy). Faqat o‘zingizning yoki o‘zingiz tanlagan neytral rasm bo‘lsin.');
 }
 
 function cleanName(raw) {
@@ -119,7 +120,7 @@ function cleanName(raw) {
 async function advance(chatId, userId) {
   const p = await getProfile(userId);
   if (p.status === 'draft') {
-    const next = ORDER.find((f) => value(p, f) == null);
+    const next = ORDER.find((f) => empty(p, f));
     if (next) return ask(chatId, userId, next);
   }
   await clearPending(userId);
@@ -186,8 +187,9 @@ const RULES =
   '💞 ANKETALI TANISHUV (18+)\n\n' +
   'Anketa to‘ldirasiz, boshqalarnikini ko‘rasiz. Yoqsa ❤️ bosasiz. Layk o‘zaro bo‘lsa, ' +
   'bot ichida yozishasiz.\n\n' +
-  '• Anketangizdagi ism, yosh, viloyat, matn va rasm boshqa foydalanuvchilarga ko‘rinadi.\n' +
+  '• Anketangizdagi ism, yosh, viloyat, qiziqishlar va rasm boshqa foydalanuvchilarga ko‘rinadi.\n' +
   '• Telegram username va raqamingizni bot ko‘rsatmaydi.\n' +
+  '• Rasm majburiy.\n' +
   '• Faqat 18 yoshdan kattalar. Birovning rasmi, haqorat va reklama taqiqlanadi.\n' +
   '• Bu anonim havolangizdan alohida: anonim yozganingiz anketaga bog‘lab ko‘rsatilmaydi.';
 
@@ -233,7 +235,7 @@ async function showMine(chatId, userId) {
 const editMenu = (chatId) => send(chatId, '✏️ Nimani o‘zgartiramiz?', kb([
   [b('Ism', 'd:f:name'), b('Yosh', 'd:f:age')],
   [b('Jins', 'd:f:gender'), b('Kimni qidiraman', 'd:f:seeking')],
-  [b('Viloyat', 'd:f:region'), b('Matn', 'd:f:bio')],
+  [b('Viloyat', 'd:f:region'), b('Qiziqishlar', 'd:f:bio')],
   [b('Rasm', 'd:f:photo')],
   menuRow,
 ]));
@@ -471,7 +473,7 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
     await removeMessage(chatId, messageId);
     return setField(chatId, userId, field, val);
   }
-  if (sub === 'skip' && ['bio', 'photo'].includes(args[0])) {
+  if (sub === 'skip' && args[0] === 'bio') {
     await answer();
     await removeMessage(chatId, messageId);
     return setField(chatId, userId, args[0], '');
@@ -480,7 +482,7 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
   if (sub === 'f' && ORDER.includes(args[0])) { await answer(); return ask(chatId, userId, args[0]); }
   if (sub === 'pub') {
     if (p.status !== 'draft') { await answer(); return openDating(chatId, userId); }
-    if (ORDER.some((f) => value(p, f) == null)) { await answer(); return advance(chatId, userId); }
+    if (ORDER.some((f) => empty(p, f))) { await answer(); return advance(chatId, userId); }
     await save(userId, 'status', 'active');
     await answer('✅ Anketangiz e’lon qilindi');
     await clear();
