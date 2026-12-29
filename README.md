@@ -19,12 +19,22 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 - Majburiy obuna (admin paneldan yoqiladi, faqat ochiq kanallar)
 - Buyruqlar menyusi, bot tavsifi va /help
 - Admin panelda havola orqali qo‘shilganlar statistikasi
-- 🎉 O‘z logosi va 44 ta animatsiyali emoji: /admin → “Logo va emojilar” (bot egasida Telegram Premium kerak).
+- 🎉 O‘z logosi va 68 ta animatsiyali emoji: /admin → “Logo va emojilar” (bot egasida Telegram Premium kerak).
   Rasmlar `python3 scripts/emoji/gen.py` bilan yasaladi
 - 💎 Premium (Telegram Stars): avto javob, 3 tagacha qo‘shimcha havola va statistika, majburiy obunasiz.
   `/premium`, `/terms`, `/paysupport`; tariflar `lib/plans.js` da. Premium yuboruvchining kimligini ko‘rsatmaydi
 - Havola egasining ismi ko‘rinadi, **yuboruvchi hech qayerda ko‘rinmaydi** (tugmalarda faqat xabar raqami turadi)
 - Bot guruhlarda javob bermaydi, faqat shaxsiy chatda ishlaydi
+
+## 💞 Anketali tanishuv (18+) — `/tanishuv`
+
+- Anketa: ism, yosh, jins, kimni qidirishi, viloyat, rasm (majburiy) va qiziqishlar (ixtiyoriy)
+- Qidiruv ikki tomonlama moslik bo‘yicha; viloyat va yosh filtri bor
+- ❤️ o‘zaro bo‘lsa juftlik ochiladi va yozishma bot ichida ketadi — Telegram username va raqam ko‘rsatilmaydi
+- 18 yoshdan kichik deb yozgan odamga bo‘lim yopiladi
+- Anketaga havola va username yozib bo‘lmaydi; kuniga ko‘pi bilan 100 ta ❤️
+- 🚩 Shikoyat adminga boradi; 3 ta shikoyatda anketa tekshiruvgacha yashiriladi
+- Anonim havoladan yozilgan xabar anketaga hech qachon bog‘lab ko‘rsatilmaydi
 
 ## Admin panel — `/admin`
 
@@ -36,6 +46,7 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 | 🔥 Faollik | bugun va oxirgi 7 kunda botdan foydalanganlar |
 | 💬 Anonim xabarlar | jami, bugun, kecha, 7/30 kun, javoblar, matn/media, nechta kishi yozgan va olgan |
 | 🚫 Bloklar | foydalanuvchilar bir-birini necha marta bloklagan |
+| 💞 Tanishuv | faol anketalar, yigit/qiz, jami anketa va juftliklar |
 | 📢 Oxirgi e’lon | yetkazildi / bloklagan / xatolik |
 
 Tugmalar: **🔄 Yangilash**, **🔍 Bloklaganlarni tekshirish**, **📢 Ommaviy e’lon yuborish**, **ℹ️ Yordam**.
@@ -59,6 +70,8 @@ tgcloud/
   lib/subscription.js        — majburiy obuna
   lib/profile.js             — buyruqlar menyusi va bot tavsifi
   lib/plans.js, premium.js   — tariflar va Premium
+  lib/dating.js, match.js    — anketali tanishuv va juftliklar
+  lib/giftsLegacy.js         — olib tashlangan sovg‘alarning eski xaridlari va qaytarish
   lib/emoji.js, brand.js     — premium emoji va logo (rasmlar: lib/emoji_assets.js)
   handlers/pre_checkout_query.js — to‘lovni tasdiqlash
   lib/flows.js               — bosh sahifa, xabar yozish, anonim xabarni yetkazish

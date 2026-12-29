@@ -52,6 +52,7 @@ export const messages = table('messages', {
   senderMessageId: integer('sender_message_id'),
   deliveredMessageId: integer('delivered_message_id'),
   albumIds: text('album_ids'), // albom bo'lsa: yuboruvchi chatidagi xabar raqamlari (JSON)
+  matchId: integer('match_id'), // tanishuv juftligi ichidagi xabar (anonim havola xabarida bo'sh)
 }, (t) => ({
   recipientIdx: index('idx_messages_recipient').on(t.recipientId),
   senderIdx: index('idx_messages_sender').on(t.senderId),
@@ -79,6 +80,7 @@ export const albums = table('albums', {
   targetId: integer('target_id').notNull(), // 0 = qabul qiluvchi yo'q
   isReply: integer('is_reply').notNull().default(0),
   done: integer('done').notNull().default(0), // 1 = yig'ilgan qismlar yuborildi
+  matchId: integer('match_id'),
 });
 
 // Albom qismlari birga yuborilguncha shu yerda yig'iladi
@@ -134,7 +136,7 @@ export const aliases = table('aliases', {
   messages: integer('messages').notNull().default(0),
 });
 
-// Kolleksion sovg'alar: har bir xarid — bitta raqamli sovg'a
+// Sovg'alar botdan olib tashlangan. Jadval to'lov tarixi va Stars qaytarish uchun saqlanadi.
 export const gifts = table('gifts', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   chargeId: text('charge_id').notNull().unique(),
@@ -152,6 +154,53 @@ export const gifts = table('gifts', {
   ownerIdx: index('idx_gifts_owner').on(t.ownerId),
   typeIdx: index('idx_gifts_type').on(t.type),
 }));
+
+// ---------- Anketali tanishuv ----------
+export const profiles = table('profiles', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id').notNull().unique(),
+  name: text('name'),
+  age: integer('age'),
+  gender: text('gender'), // m | f
+  seeking: text('seeking'), // m | f | any
+  region: text('region'),
+  bio: text('bio'), // '' = o'tkazib yuborilgan
+  photoId: text('photo_id'), // '' = rasmsiz
+  status: text('status').notNull().default('draft'), // draft | active | hidden | review | blocked | underage
+  filterRegion: text('filter_region'),
+  filterAge: text('filter_age'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+  notifiedAt: integer('notified_at').notNull().default(0),
+});
+
+export const likes = table('likes', {
+  key: text('key').primaryKey(), // "<fromId>:<toId>"
+  fromId: integer('from_id').notNull(),
+  toId: integer('to_id').notNull(),
+  action: text('action').notNull(), // like | pass | block
+  createdAt: integer('created_at').notNull(),
+}, (t) => ({
+  fromIdx: index('idx_likes_from').on(t.fromId),
+  toIdx: index('idx_likes_to').on(t.toId),
+}));
+
+export const matches = table('matches', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  pairKey: text('pair_key').notNull().unique(),
+  userA: integer('user_a').notNull(),
+  userB: integer('user_b').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const profileReports = table('profile_reports', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  key: text('key').notNull().unique(), // "<reporterId>:<profileId>"
+  reporterId: integer('reporter_id').notNull(),
+  targetId: integer('target_id').notNull(), // profiles.id
+  status: text('status').notNull().default('new'), // new | banned | rejected
+  createdAt: integer('created_at').notNull(),
+});
 
 // Admin amallari jurnali (hisobot paneli)
 export const adminLog = table('admin_log', {

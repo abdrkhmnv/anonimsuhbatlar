@@ -14,6 +14,7 @@ import { resolveCode, countVisit, countMessage } from './premium.js';
 import { missingChannels, showSubscribe } from './subscription.js';
 import { addLink, takeParts } from './threads.js';
 import { SESSION_MINUTES } from './config.js';
+import { matchSender } from './match.js';
 
 const ALBUM_DELAY_SEC = 2; // albomning hamma qismi kelib bo'lishi uchun
 
@@ -50,7 +51,7 @@ export async function showHome(chatId, userId, warning = false) {
   keyboard.push([{ text: '♻️ Havolani yangilash', callback_data: 'nl:ask' }]);
   keyboard.push([
     { text: '💎 Premium', callback_data: 'pm:home' },
-    { text: '🎁 To‘plamim', callback_data: 'g:my:1' },
+    { text: '💞 Tanishuv', callback_data: 'd:home' },
   ]);
 
   const blockedCount = await countBlocks(userId);
@@ -99,13 +100,16 @@ export const PAUSED_TEXT = '⏸ Bu foydalanuvchi hozir yangi anonim xabar qabul 
 // ---------- "Xabar yozing" oynasi ----------
 
 export async function showPrompt(chatId, userId, targetId, {
-  isReply = false, targetName = null, quoteId = null, via = null,
+  isReply = false, targetName = null, quoteId = null, via = null, matchName = null,
 } = {}) {
   const user = await getUser(userId);
   if (user?.pendingExpiresAt == null) await removeMessage(chatId, user?.pendingPromptMessageId);
 
   let text;
-  if (isReply) {
+  if (matchName) {
+    text = `💞 ${matchName} ga yozing — matn, rasm, video, ovozli xabar, stiker.\n\n` +
+      'Bekor qilish uchun /cancel';
+  } else if (isReply) {
     text = '✍️ Javobingizni yozing — matn, rasm, video, ovozli xabar, stiker.\n\n' +
       'Bekor qilish uchun /cancel';
   } else if (targetName) {
@@ -171,7 +175,7 @@ export function deliveredKeyboard(msgId, blocked = false) {
 export function sentKeyboard(msgId, open = true) {
   const row = [{ text: '✉️ Yana xabar yuborish', callback_data: `a:${msgId}` }];
   if (open) row.push({ text: '✅ Tugatish', callback_data: `end:${msgId}` });
-  return { inline_keyboard: [row, [{ text: '🎁 Sovg‘a yuborish', callback_data: `g:list:${msgId}` }]] };
+  return { inline_keyboard: [row] };
 }
 
 async function refusal(senderId, targetId, isReply) {
@@ -187,12 +191,17 @@ async function refusal(senderId, targetId, isReply) {
 // follower — albomning keyingi qismi (sarlavhasiz).
 // Natija: { ok: true, msgId } yoki { ok: false, reason: 'unsupported' | 'blocked_by_user' | 'bot_blocked' }
 
-export async function deliver({ message, senderId, targetId, isReply, quoteId = null, follower = false }) {
+export async function deliver({
+  message, senderId, targetId, isReply, quoteId = null, follower = false, matchId = null,
+}) {
   const kind = kindOf(message);
   if (!kind) return { ok: false, reason: 'unsupported' };
 
   const reason = await refusal(senderId, targetId, isReply);
   if (reason) return { ok: false, reason };
+  // Juftlik xabarida yuboruvchining anketadagi ismi ko'rinadi
+  const partner = matchId ? await matchSender(matchId, senderId, targetId) : null;
+  if (matchId && !partner) return { ok: false, reason: 'unmatched' };
 
   const saved = message.text || `[${kind}] ${message.caption || ''}`.trim();
   const [row] = await db.insert(messages).values({
@@ -203,11 +212,13 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
     kind,
     isReply: isReply ? 1 : 0,
     senderMessageId: message.message_id,
+    matchId,
   }).returning({ id: messages.id });
 
   const msgId = row.id;
   const markup = deliveredKeyboard(msgId);
-  const header = isReply ? '↩️ Sizga javob keldi!\n\n' : '📨 Sizda yangi anonim xabar bor!\n\n';
+  const header = partner ? `💞 ${partner}:\n\n`
+    : isReply ? '↩️ Sizga javob keldi!\n\n' : '📨 Sizda yangi anonim xabar bor!\n\n';
   await loadEmoji();
   const headerEntities = customEmojiEntities(header);
   // Asl xabar o'chirilgan bo'lsa ham yuboriladi
@@ -296,9 +307,11 @@ export async function deliver({ message, senderId, targetId, isReply, quoteId = 
 // Har bir rasm/video alohida yangilanish bo'lib keladi. Birinchisi 'album' vazifasini navbatga
 // qo'yadi, vazifa yig'ilgan qismlarni copyMessages bilan bitta albom qilib yuboradi.
 
-async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts }) {
+async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts, matchId = null }) {
   const reason = await refusal(senderId, targetId, isReply);
   if (reason) return { ok: false, reason };
+  const partner = matchId ? await matchSender(matchId, senderId, targetId) : null;
+  if (matchId && !partner) return { ok: false, reason: 'unmatched' };
 
   const ids = parts.map((p) => p.messageId);
   const { kind } = parts[0];
@@ -312,6 +325,7 @@ async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts }) {
     isReply: isReply ? 1 : 0,
     senderMessageId: ids[0],
     albumIds: JSON.stringify(ids),
+    matchId,
   }).returning({ id: messages.id });
   const msgId = row.id;
 
@@ -322,7 +336,8 @@ async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts }) {
     copies = (await api.copyMessages({ chat_id: targetId, from_chat_id: senderId, message_ids: ids }))
       .map((c) => c.message_id);
     // Albomga tugma qo'yib bo'lmaydi — tugmalar ostidagi alohida xabarda
-    head = await send(targetId, isReply ? '↩️ Sizga javob keldi!' : '📨 Sizda yangi anonim xabar bor!', {
+    const title = partner ? `💞 ${partner}` : isReply ? '↩️ Sizga javob keldi!' : '📨 Sizda yangi anonim xabar bor!';
+    head = await send(targetId, title, {
       reply_markup: deliveredKeyboard(msgId),
       reply_parameters: { message_id: quoteId || copies[0], allow_sending_without_reply: true },
     });
@@ -342,11 +357,13 @@ async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts }) {
   return { ok: true, msgId };
 }
 
-export async function flushAlbum({ key, chatId, senderId, targetId, isReply, quoteId = null, via = null }) {
+export async function flushAlbum({
+  key, chatId, senderId, targetId, isReply, quoteId = null, via = null, matchId = null,
+}) {
   try {
     const parts = await takeParts(key);
     if (!parts.length) return null;
-    const result = await deliverAlbum({ senderId, targetId, isReply, quoteId, parts });
+    const result = await deliverAlbum({ senderId, targetId, isReply, quoteId, parts, matchId });
     return await afterSend(chatId, senderId, result, { targetId, isReply, via });
   } catch (e) {
     console.error('album', e?.description || e?.message || e);
@@ -381,6 +398,7 @@ export async function afterSend(chatId, userId, result, { targetId, isReply, via
     }
     if (result.reason === 'banned') return send(chatId, BANNED_TEXT);
     if (result.reason === 'paused') return send(chatId, PAUSED_TEXT);
+    if (result.reason === 'unmatched') return send(chatId, '💔 Bu juftlik yopilgan, xabar yuborilmadi.');
     if (result.reason === 'blocked_by_user') {
       return send(chatId, '🚫 Bu foydalanuvchi sizdan anonim xabar qabul qilmaydi.');
     }
@@ -397,7 +415,7 @@ export async function afterSend(chatId, userId, result, { targetId, isReply, via
     `\n\nYana yozsangiz, ${SESSION_MINUTES} daqiqa ichida shu odamga boradi.`,
     { reply_markup: sentKeyboard(result.msgId) });
 
-  if (via) await countMessage(via);
+  if (via && !via.startsWith('m:')) await countMessage(via);
   await addLink(chatId, done.message_id, result.msgId);
   await setPending(userId, {
     recipientId: targetId,

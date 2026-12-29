@@ -32,10 +32,13 @@ export async function resolveSwipe(message, userId) {
   const msg = await getMessage(Number(id));
   if (!msg) return null;
   if (msg.recipientId === userId) {
-    return { targetId: msg.senderId, isReply: true, quoteId: msg.senderMessageId };
+    return { targetId: msg.senderId, isReply: true, quoteId: msg.senderMessageId, matchId: msg.matchId || null };
   }
   if (msg.senderId === userId) {
-    return { targetId: msg.recipientId, isReply: Number(msg.isReply) === 1, quoteId: msg.deliveredMessageId };
+    return {
+      targetId: msg.recipientId, isReply: Number(msg.isReply) === 1, quoteId: msg.deliveredMessageId,
+      matchId: msg.matchId || null,
+    };
   }
   return null;
 }
@@ -69,8 +72,8 @@ export async function takeLatePart(groupKey, senderId, messageId) {
 }
 
 // true — shu so'rov albomning birinchi qismi bo'ldi
-export async function claimAlbum(key, targetId, isReply) {
-  const res = await db.insert(albums).values({ key, targetId, isReply: isReply ? 1 : 0 })
+export async function claimAlbum(key, targetId, isReply, matchId = null) {
+  const res = await db.insert(albums).values({ key, targetId, isReply: isReply ? 1 : 0, matchId })
     .onConflictDoNothing({ target: albums.key }).run();
   return Number(res?.rowsAffected) > 0;
 }

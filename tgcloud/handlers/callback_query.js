@@ -28,10 +28,10 @@ import { logAdmin } from '../lib/audit.js';
 import {
   isOwner, showReport, showStats, showUsers, askUser, showUser, setUserBan, showLog, showAlerts, sendFile, showBuyers, showBlockers, sendPaymentsFile,
 } from '../lib/report.js';
+import { editGiftAdmin, confirmGiftRefund, refundGift } from '../lib/giftsLegacy.js';
 import {
-  sendCatalog, sendGiftInvoice, showCollection, showGift, askTransfer, transfer,
-  editGiftAdmin, previewGift, confirmGiftRefund, refundGift,
-} from '../lib/gifts.js';
+  datingButton, newProfileReports, sendProfileReport, judgeProfile,
+} from '../lib/dating.js';
 
 // Eski versiyadagi tugmalar (reply:<tgId>, again:<tgId>) uchun:
 // ikki foydalanuvchi orasida haqiqatan xabar bo'lganini tekshiradi.
@@ -113,8 +113,10 @@ export default async function handler(query) {
       }
       if (action === 'reports') {
         const list = await newReports();
-        await answer(list.length ? null : 'Yangi shikoyat yo‘q');
+        const cards = await newProfileReports();
+        await answer(list.length + cards.length ? null : 'Yangi shikoyat yo‘q');
         for (const report of list) await sendReportCard(chatId, report);
+        for (const card of cards) await sendProfileReport(chatId, card.id);
         return;
       }
       if (action === 'ban' || action === 'rej') {
@@ -123,6 +125,14 @@ export default async function handler(query) {
         await logAdmin(userId, `Shikoyat #${id}: ${action === 'ban' ? 'ban qildi' : 'rad etdi'}`);
         await answer();
         return edit(chatId, messageId, `🚩 Shikoyat #${id}\n${result}`);
+      }
+      if (action === 'dban' || action === 'drej') {
+        const result = await judgeProfile(userId, Number(args[0]), action === 'dban');
+        await answer(result, true);
+        try {
+          await api.editMessageReplyMarkup({ chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+        } catch (_) {}
+        return;
       }
       if (action === 'banned') {
         await answer();
@@ -183,10 +193,6 @@ export default async function handler(query) {
       if (action === 'gifts') {
         await answer();
         return editGiftAdmin(chatId, messageId);
-      }
-      if (action === 'gp') {
-        await answer('⏳ Yuborilyapti…');
-        return previewGift(chatId, args[0]);
       }
       if (action === 'grfask') {
         await answer();
@@ -306,25 +312,11 @@ export default async function handler(query) {
       return null;
     }
 
-    // Sovg'alar
-    if (cmd === 'g') {
-      await answer();
-      if (sub === 'list') return sendCatalog(chatId, userId, Number(args[0]));
-      if (sub === 'buy') return sendGiftInvoice(chatId, userId, args[0], Number(args[1]));
-      if (sub === 'my') {
-        if ((await getUser(userId))?.inputMode) await clearPending(userId);
-        // Sovg'a kartasi chatda qoladi, ro'yxat ichida sahifalash esa joyida yangilanadi
-        const inList = query.message?.text?.includes('TO‘PLAMIM');
-        return showCollection(chatId, userId, Number(args[0]), inList ? messageId : null);
-      }
-      if (sub === 'v') return showGift(chatId, userId, Number(args[0]));
-      if (sub === 'tr') return askTransfer(chatId, userId, Number(args[0]));
-      if (sub === 'mv') {
-        await removeMessage(chatId, messageId); // ikki marta bosilmasin
-        return transfer(chatId, userId, Number(args[0]), args[1]);
-      }
-      return null;
-    }
+    // Anketali tanishuv
+    if (cmd === 'd') return await datingButton({ chatId, messageId, userId, sub, args, answer });
+
+    // Olib tashlangan sovg'a tugmalari
+    if (cmd === 'g') return answer('Sovg‘alar bo‘limi olib tashlangan.', true);
 
     // Majburiy obunani tekshirish: sub:<havola kodi yoki bo'sh>
     if (cmd === 'sub') {
@@ -385,7 +377,9 @@ export default async function handler(query) {
         return answer('🚫 Bu foydalanuvchi sizdan xabar qabul qilmaydi.', true);
       }
       await answer();
-      return showPrompt(chatId, userId, msg.senderId, { isReply: true, quoteId: msg.senderMessageId });
+      return showPrompt(chatId, userId, msg.senderId, {
+        isReply: true, quoteId: msg.senderMessageId, via: msg.matchId ? `m:${msg.matchId}` : null,
+      });
     }
 
     // Yana yuborish: a:<xabar raqami> — faqat yuboruvchi bosa oladi
@@ -399,6 +393,7 @@ export default async function handler(query) {
       return showPrompt(chatId, userId, msg.recipientId, {
         isReply: Number(msg.isReply) === 1,
         targetName: Number(msg.isReply) === 1 ? null : (target.firstName || 'Foydalanuvchi'),
+        via: msg.matchId ? `m:${msg.matchId}` : null,
       });
     }
 

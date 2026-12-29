@@ -7,7 +7,7 @@ import { send, edit, fmt, fmtDate, nowSec, toSec, cut } from './ui.js';
 import { clearPending, syncOldUsers, fillName } from './users.js';
 import { setSession } from './admin.js';
 import { PLANS, LIFETIME } from './plans.js';
-import { giftTitle } from './giftCatalog.js';
+import { giftTitle } from './giftsLegacy.js';
 import { logAdmin } from './audit.js';
 
 export const OWNER_ID = ADMIN_IDS[0];
@@ -95,6 +95,11 @@ export async function showReport(chatId, messageId = null) {
     ]);
 }
 
+const STATUS = {
+  draft: 'to‘ldirilmagan', active: 'faol', hidden: 'yashirilgan', review: 'tekshiruvda', blocked: 'yopilgan',
+  underage: '18 yoshga to‘lmagan',
+};
+
 export async function showStats(chatId, messageId) {
   await syncOldUsers();
   const now = nowSec();
@@ -114,6 +119,9 @@ export async function showStats(chatId, messageId) {
     sum(refunded) AS back, sum(CASE WHEN refunded = 1 THEN stars ELSE 0 END) AS back_stars FROM payments`);
   const gift = await db.get(`SELECT count(*) AS n, coalesce(sum(stars), 0) AS stars, coalesce(sum(refunded), 0) AS back
     FROM (SELECT CASE WHEN refunded = 1 THEN 0 ELSE stars END AS stars, refunded FROM gifts)`);
+  const dating = await db.get(`SELECT count(*) AS total, sum(status = 'active') AS active,
+    sum(status = 'active' AND gender = 'm') AS boys, sum(status = 'active' AND gender = 'f') AS girls,
+    (SELECT count(*) FROM matches) AS pairs FROM profiles`);
   const day = (table) => db.all(
     `SELECT (${TS('created_at')} + ${TZ_OFFSET_SEC}) / ${DAY} AS d, count(*) AS n FROM ${table}
      WHERE ${TS('created_at')} >= :s GROUP BY d`, { ':s': today - 6 * DAY });
@@ -135,7 +143,9 @@ export async function showStats(chatId, messageId) {
     `Botni bloklagan: ${fmt(u.blocked)}\nPauzada: ${fmt(u.paused)}\nCheklangan: ${fmt(u.banned)}\nHavola orqali kelgan: ${fmt(u.referred)}\n\n` +
     `💬 XABARLAR\nJami: ${fmt(m.total)}\nBugun / 7 kun / 30 kun: ${fmt(m.d1)} / ${fmt(m.d7)} / ${fmt(m.d30)}\n\n` +
     `💎 PREMIUM\nFaol: ${fmt(u.premium)}\nXaridlar: ${fmt(pay.n)} ta, ${fmt(pay.stars)} ⭐\nQaytarilgan: ${fmt(pay.back)} ta, ${fmt(pay.back_stars)} ⭐\n\n` +
-    `🎁 SOVG‘ALAR\nSotilgan: ${fmt(gift.n - gift.back)} ta, ${fmt(gift.stars)} ⭐\nQaytarilgan: ${fmt(gift.back)} ta\n\n` +
+    (gift.n ? `🎁 ESKI SOVG‘ALAR\nSotilgan: ${fmt(gift.n - gift.back)} ta, ${fmt(gift.stars)} ⭐\nQaytarilgan: ${fmt(gift.back)} ta\n\n` : '') +
+    `💞 TANISHUV\nFaol anketalar: ${fmt(dating.active)} (yigit ${fmt(dating.boys)} · qiz ${fmt(dating.girls)})\n` +
+    `Jami anketalar: ${fmt(dating.total)}\nJuftliklar: ${fmt(dating.pairs)}\n\n` +
     `📨 KUNMA-KUN\n${days.join('\n')}` +
     (top.length ? `\n\n🔗 ENG KO‘P TAKLIF QILGAN\n${top.map((r, i) => `${i + 1}. ${link(r)}: ${fmt(r.n)}`).join('\n')}` : '') +
     `\n\n🕐 ${fmtDate(now)} (Toshkent)`,
@@ -225,12 +235,14 @@ export async function showUser(chatId, id, messageId = null) {
   const giftStars = bought.reduce((sum, x) => sum + (Number(x.refunded) === 1 ? 0 : num(x.stars)), 0);
   const giftList = bought.slice(0, 5).map((x) => `${giftTitle(x.type, x.serial)}, ${x.stars} ⭐ · ${fmtDate(x.created_at)}` +
     `${Number(x.refunded) === 1 ? ' · ↩️ qaytarilgan' : ''}\nTranzaksiya: ${x.charge_id}`).join('\n\n');
+  const anketa = await db.get('SELECT name, age, status FROM profiles WHERE user_id = :u', p);
   const card = (rows) => paint(chatId, messageId,
     `👤 ${line(u)}\n\n` +
     `Holati: ${status}\n` +
     `Qo‘shilgan: ${fmtDate(toSec(u.created_at))}\n` +
     `Oxirgi faollik: ${fmtDate(toSec(u.last_active_at))}\n` +
     `Yuborgan xabarlari: ${fmt(sent)}\nOlgan xabarlari: ${fmt(got)}\nTaklif qilgan: ${fmt(invited)} kishi\n` +
+    `\n💞 Anketa: ${anketa ? `${anketa.name || '—'}, ${anketa.age || '—'} (${STATUS[anketa.status]})` : 'yo‘q'}` +
     `\n💎 Premium: ${premiumText(u.premium_until)}` +
     (pays.length ? `\nXaridlar: ${fmt(pays.length)} ta, to‘lagani ${fmt(spent)} ⭐\n\n${history}` : '\nXaridlar: yo‘q') +
     (pays.length > 8 ? '\n\nHammasi «To‘lovlar fayli»da.' : '') +
