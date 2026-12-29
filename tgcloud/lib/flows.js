@@ -158,16 +158,19 @@ export function kindOf(m) {
 }
 
 // Javob tugmalari: ichida faqat xabar raqami bor, yuboruvchi ID'si YO'Q.
-export function deliveredKeyboard(msgId, blocked = false) {
+export function deliveredKeyboard(msgId, blocked = false, matchId = null) {
   return {
-    inline_keyboard: [[
-      { text: '↩️ Javob berish', callback_data: `r:${msgId}` },
-      blocked
-        ? { text: '🔓 Blokdan chiqarish', callback_data: `u:${msgId}` }
-        : { text: '🚫 Bloklash', callback_data: `b:${msgId}` },
-    ], [
-      { text: '🚩 Shikoyat qilish', callback_data: `rp:${msgId}` },
-    ]],
+    inline_keyboard: [
+      // Juftlik xabarida anketani qayta ochish (Premium). Anonim xabarlarda bu tugma yo'q.
+      ...(matchId ? [[{ text: '👤 Anketasini ko‘rish 💎', callback_data: `d:prof:${matchId}` }]] : []),
+      [
+        { text: '↩️ Javob berish', callback_data: `r:${msgId}` },
+        blocked
+          ? { text: '🔓 Blokdan chiqarish', callback_data: `u:${msgId}` }
+          : { text: '🚫 Bloklash', callback_data: `b:${msgId}` },
+      ],
+      [{ text: '🚩 Shikoyat qilish', callback_data: `rp:${msgId}` }],
+    ],
   };
 }
 
@@ -216,7 +219,7 @@ export async function deliver({
   }).returning({ id: messages.id });
 
   const msgId = row.id;
-  const markup = deliveredKeyboard(msgId);
+  const markup = deliveredKeyboard(msgId, false, matchId);
   const header = partner ? `💞 ${partner}:\n\n`
     : isReply ? '↩️ Sizga javob keldi!\n\n' : '📨 Sizda yangi anonim xabar bor!\n\n';
   await loadEmoji();
@@ -338,7 +341,7 @@ async function deliverAlbum({ senderId, targetId, isReply, quoteId, parts, match
     // Albomga tugma qo'yib bo'lmaydi — tugmalar ostidagi alohida xabarda
     const title = partner ? `💞 ${partner}` : isReply ? '↩️ Sizga javob keldi!' : '📨 Sizda yangi anonim xabar bor!';
     head = await send(targetId, title, {
-      reply_markup: deliveredKeyboard(msgId),
+      reply_markup: deliveredKeyboard(msgId, false, matchId),
       reply_parameters: { message_id: quoteId || copies[0], allow_sending_without_reply: true },
     });
   } catch (e) {

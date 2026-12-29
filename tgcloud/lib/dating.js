@@ -11,6 +11,7 @@ import { missingChannels, showSubscribe } from './subscription.js';
 import { claimAlbum } from './threads.js';
 import { myMatch } from './match.js';
 import { CITIES, cityByKey, coords, distanceText, locate } from './geo.js';
+import { isPremium } from './plans.js';
 import { showPrompt, showHome } from './flows.js';
 import { logAdmin } from './audit.js';
 
@@ -24,7 +25,6 @@ const regionFull = (code) => (!REGIONS[code] ? '—'
   : code === 'tsh' || code === 'qor' ? REGIONS[code]
     : code === 'tsv' ? 'Toshkent viloyati' : `${REGIONS[code]} viloyati`);
 const GENDERS = { m: 'Yigit', f: 'Qiz' };
-const SEEKING = { m: 'Yigitlarni', f: 'Qizlarni', any: 'Farqi yo‘q' };
 // Anketada yosh: avval guruh, keyin aniq yosh
 const AGES = { '18-22': '18–22', '23-27': '23–27', '28-35': '28–35', '36-99': '36+' };
 const AGE_BUTTONS_MAX = 59; // bundan kattasi raqam bilan yoziladi
@@ -51,7 +51,7 @@ const getById = (id) => (Number.isSafeInteger(id) && id > 0
 
 const COLUMNS = {
   name: 'name', age: 'age', gender: 'gender', seeking: 'seeking', region: 'region', bio: 'bio',
-  photo: 'photo_id', status: 'status', filterRegion: 'filter_region',
+  photo: 'photo_id', status: 'status', filterRegion: 'filter_region', filterAge: 'filter_age',
 };
 
 async function save(userId, field, value) {
@@ -93,7 +93,7 @@ async function sendCard(chatId, p, { header = '', rows = [], viewer = null } = {
 
 // ---------- Ro'yxatdan o'tish va tahrirlash ----------
 
-const ORDER = ['name', 'age', 'gender', 'seeking', 'region', 'bio', 'photo'];
+const ORDER = ['name', 'age', 'gender', 'region', 'bio', 'photo'];
 const value = (p, field) => p[COLUMNS[field]];
 // Qiziqishlar o'tkazib yuborilishi mumkin ('' saqlanadi), rasm esa majburiy
 const empty = (p, field) => (field === 'photo' ? !value(p, field) : value(p, field) == null);
@@ -110,10 +110,6 @@ async function ask(chatId, userId, field) {
   if (field === 'age') return send(chatId, AGE_ASK, kb(ageGroupRows()));
   if (field === 'gender') {
     return send(chatId, '👤 Jinsingiz?', kb([[b('👨 Yigit', 'd:g:m'), b('👩 Qiz', 'd:g:f')]]));
-  }
-  if (field === 'seeking') {
-    return send(chatId, '🔍 Kimni qidiryapsiz?',
-      kb([[b('👨 Yigitlarni', 'd:s:m'), b('👩 Qizlarni', 'd:s:f')], [b('Farqi yo‘q', 'd:s:any')]]));
   }
   if (field === 'region') return askPlace(chatId);
   if (field === 'bio') {
@@ -275,6 +271,7 @@ const RULES =
   'bot ichida yozishasiz.\n\n' +
   '• Anketangizdagi ism, yosh, viloyat, qiziqishlar va rasm boshqa foydalanuvchilarga ko‘rinadi.\n' +
   '• Telegram username va raqamingizni bot ko‘rsatmaydi.\n' +
+  '• Siz ❤️ bosgan odam Premium’da buni ko‘rishi mumkin.\n' +
   '• Rasm majburiy.\n' +
   '• Faqat 18 yoshdan kattalar. Birovning rasmi, haqorat va reklama taqiqlanadi.\n' +
   '• Bu anonim havolangizdan alohida: anonim yozganingiz anketaga bog‘lab ko‘rsatilmaydi.';
@@ -304,13 +301,16 @@ async function showMine(chatId, userId) {
     });
   }
   const liked = Number((await db.get(`SELECT count(*) AS n ${LIKERS}`, { ':me': userId }))?.n);
+  const lock = (await premium(userId)) ? '' : ' 💎';
   const state = p.status === 'hidden' ? '🙈 Anketangiz yashirilgan'
     : p.status === 'review' ? '⏳ Anketangiz tekshiruvda, hozircha ko‘rinmaydi' : '✅ Anketangiz faol';
   return sendCard(chatId, p, {
     header: state,
     rows: [
-      [b('🔍 Qidirish', 'd:next'), b('⚙️ Filtr', 'd:flt')],
-      [b(liked ? `❤️ Yoqtirganlar (${liked})` : '❤️ Yoqtirganlar', 'd:likes'), b('💬 Juftliklar', 'd:matches:1')],
+      [b('🔍 Qidirish', 'd:find:any')],
+      [b(`👩 Qiz qidirish${lock}`, 'd:find:f'), b(`👨 Yigit qidirish${lock}`, 'd:find:m')],
+      [b(`⚙️ Filtr${lock}`, 'd:flt')],
+      [b(`❤️ Yoqtirganlar${liked ? ` (${liked})` : ''}${lock}`, 'd:likes'), b('💬 Juftliklar', 'd:matches:1')],
       [b('✏️ Tahrirlash', 'd:edit'),
         p.status === 'hidden' ? b('👁 Ko‘rsatish', 'd:show') : b('🙈 Yashirish', 'd:hide')],
       [b('🗑 Anketani o‘chirish', 'd:del')],
@@ -320,11 +320,18 @@ async function showMine(chatId, userId) {
 
 const editMenu = (chatId) => send(chatId, '✏️ Nimani o‘zgartiramiz?', kb([
   [b('Ism', 'd:f:name'), b('Yosh', 'd:f:age')],
-  [b('Jins', 'd:f:gender'), b('Kimni qidiraman', 'd:f:seeking')],
+  [b('Jins', 'd:f:gender')],
   [b('Joylashuv', 'd:f:region'), b('Qiziqishlar', 'd:f:bio')],
   [b('Rasm', 'd:f:photo')],
   menuRow,
 ]));
+
+// ---------- Premium ----------
+
+const premium = async (userId) => isPremium(await getUser(userId));
+
+const offer = (chatId, text) => send(chatId, `💎 ${text}\n\nBu Premium imkoniyati.`,
+  kb([[b('💎 Premium', 'pm:home')], menuRow]));
 
 // ---------- Qidiruv ----------
 
@@ -336,20 +343,21 @@ const LIKERS = `FROM profiles p
     AND NOT EXISTS (SELECT 1 FROM likes m WHERE m.from_id = :me AND m.to_id = p.user_id)`;
 
 async function findNext(me) {
+  const vip = await premium(me.user_id);
   const [lat, lon] = coords(me) || [null, null];
+  const [min, max] = ageRange((vip && me.filter_age) || '18-99');
   return db.get(`SELECT p.* FROM profiles p JOIN users u ON u.tg_id = p.user_id
     WHERE p.user_id <> :me AND p.status = 'active' AND u.banned = 0 AND u.bot_blocked = 0
-      AND (:seek = 'any' OR p.gender = :seek) AND (p.seeking = 'any' OR p.seeking = :gender)
-      AND (:region = '' OR p.region = :region)
+      AND (:gender = 'any' OR p.gender = :gender) AND (:region = '' OR p.region = :region)
+      AND p.age BETWEEN :min AND :max
       AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.from_id = :me AND l.to_id = p.user_id)
       AND NOT EXISTS (SELECT 1 FROM likes l WHERE l.from_id = p.user_id AND l.to_id = :me AND l.action = 'block')
-    ORDER BY EXISTS (SELECT 1 FROM likes l WHERE l.from_id = p.user_id AND l.to_id = :me AND l.action = 'like') DESC,
-      (p.lat_e2 IS NULL),
+    ORDER BY (p.lat_e2 IS NULL),
       (p.lat_e2 - :lat) * (p.lat_e2 - :lat) + 0.57 * (p.lon_e2 - :lon) * (p.lon_e2 - :lon),
       abs(p.age - :age), p.updated_at DESC, p.id
     LIMIT 1`, {
-    ':me': me.user_id, ':seek': me.seeking, ':gender': me.gender, ':region': me.filter_region || '',
-    ':lat': lat, ':lon': lon, ':age': me.age,
+    ':me': me.user_id, ':gender': (vip && me.seeking) || 'any', ':region': (vip && me.filter_region) || '',
+    ':min': min, ':max': max, ':lat': lat, ':lon': lon, ':age': me.age,
   });
 }
 
@@ -379,13 +387,18 @@ async function showNext(chatId, userId) {
   const p = await findNext(me);
   if (p) return sendCard(chatId, p, { rows: actions(p.id, ''), viewer: me });
   return send(chatId,
-    '🔍 Hozircha sizga mos yangi anketa yo‘q. Filtrni kengaytiring yoki birozdan keyin qarang.',
-    kb([[b('🔁 O‘tkazilganlarni qayta ko‘rish', 'd:again')], [b('⚙️ Filtr', 'd:flt')], menuRow]));
+    '🔍 Hozircha yangi anketa yo‘q. Birozdan keyin qarang.',
+    kb([[b('🔁 O‘tkazilganlarni qayta ko‘rish', 'd:again')], menuRow]));
 }
 
 async function showLikers(chatId, userId) {
   const me = await member(chatId, userId);
   if (!me) return null;
+  if (!(await premium(userId))) {
+    const n = Number((await db.get(`SELECT count(*) AS n ${LIKERS}`, { ':me': userId }))?.n);
+    if (n) return offer(chatId, `Sizni ${n} kishi yoqtirdi. Kimligini Premium bilan ko‘rasiz.`);
+    return offer(chatId, 'Hozircha yangi layk yo‘q. Kim ❤️ bosganini Premium bilan ko‘rasiz.');
+  }
   const p = await db.get(`SELECT p.* ${LIKERS} ORDER BY l.created_at LIMIT 1`, { ':me': userId });
   if (p) return sendCard(chatId, p, { header: '❤️ Sizni yoqtirdi:', rows: actions(p.id, ':l'), viewer: me });
   return send(chatId, '❤️ Hozircha yangi layk yo‘q.', kb([[b('🔍 Qidirish', 'd:next')], menuRow]));
@@ -446,13 +459,13 @@ async function showMatches(chatId, userId, page, messageId) {
   const pg = Math.min(Math.max(Number(page) || 1, 1), pages);
   const list = await db.all(`SELECT m.id, p.name, p.age ${from} ORDER BY m.id DESC
     LIMIT ${PAGE} OFFSET ${(pg - 1) * PAGE}`, { ':u': userId });
-  const rows = list.map((m) => [b(`💬 ${m.name}, ${m.age}`, `d:chat:${m.id}`), b('💔', `d:unm:${m.id}`)]);
+  const rows = list.map((m) => [b(`💬 ${m.name}, ${m.age}`, `d:chat:${m.id}`), b('👤', `d:prof:${m.id}`), b('💔', `d:unm:${m.id}`)]);
   if (pages > 1) {
     rows.push([b('⬅️', `d:matches:${pg > 1 ? pg - 1 : pages}`), b('➡️', `d:matches:${pg < pages ? pg + 1 : 1}`)]);
   }
   rows.push(menuRow);
   const text = total
-    ? `💬 JUFTLIKLAR: ${total} ta\n\nYozish uchun ismni bosing. 💔 — juftlikni bekor qilish.`
+    ? `💬 JUFTLIKLAR: ${total} ta\n\nYozish uchun ismni bosing. 👤 — anketasi (💎), 💔 — juftlikni bekor qilish.`
     : '💬 Hozircha juftlik yo‘q. «Qidirish» orqali yoqqan anketalarga ❤️ bosing.';
   if (messageId) return edit(chatId, messageId, text, kb(rows));
   return send(chatId, text, kb(rows));
@@ -460,15 +473,22 @@ async function showMatches(chatId, userId, page, messageId) {
 
 // ---------- Filtr ----------
 
+const MODES = { any: 'Hammasi', f: 'Qizlar', m: 'Yigitlar' };
+
 async function showFilter(chatId, userId, messageId) {
   const p = await member(chatId, userId);
   if (!p) return null;
+  if (!(await premium(userId))) return offer(chatId, 'Filtrlar: jins, viloyat va yosh bo‘yicha qidirish.');
+  const mark = (on) => (on ? '✅ ' : '');
   const text = '⚙️ QIDIRUV FILTRI\n\n' +
+    `🔍 Kimni: ${MODES[p.seeking] || MODES.any}\n` +
     `📍 Viloyat: ${REGIONS[p.filter_region] || 'Hammasi'}\n` +
-    `🔍 Kimni: ${SEEKING[p.seeking]}`;
+    `🎂 Yosh: ${AGES[p.filter_age] || 'Hammasi'}`;
   const rows = [
+    Object.entries(MODES).map(([k, v]) => b(`${mark((p.seeking || 'any') === k)}${v}`, `d:fg:${k}`)),
     [b('📍 Viloyat', 'd:frs')],
-    [b('Kimni qidiraman', 'd:f:seeking')],
+    Object.entries(AGES).map(([k, v]) => b(`${mark(p.filter_age === k)}${v}`, `d:fa:${k}`)),
+    [b('Har qanday yosh', 'd:fa:any')],
     [b('🔍 Qidirish', 'd:next'), ...menuRow],
   ];
   if (messageId) {
@@ -477,6 +497,16 @@ async function showFilter(chatId, userId, messageId) {
     } catch (_) { /* rasmli karta ostidan bosilgan — yangi xabar ochiladi */ }
   }
   return send(chatId, text, kb(rows));
+}
+
+// Juftning anketasini qayta ochish (Premium)
+async function showPeer(chatId, userId, match) {
+  const me = await member(chatId, userId);
+  if (!me) return null;
+  if (!(await premium(userId))) return offer(chatId, 'Juftingizning anketasini istalgan payt qayta ochish.');
+  const peer = await getProfile(match.peerId);
+  if (!peer || ['blocked', 'underage'].includes(peer.status)) return send(chatId, '⚠️ Bu anketa yopilgan.', kb([menuRow]));
+  return sendCard(chatId, peer, { viewer: me, rows: [[b('💬 Yozish', `d:chat:${match.id}`)]] });
 }
 
 // ---------- Shikoyat ----------
@@ -540,8 +570,8 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
     await answer();
     const user = await getUser(userId);
     if (Number(user?.banned) === 1) return openDating(chatId, userId);
-    await db.run(`INSERT INTO profiles (user_id, status, created_at, updated_at, notified_at)
-      VALUES (:u, 'draft', :now, :now, 0) ON CONFLICT(user_id) DO NOTHING`, { ':u': userId, ':now': nowSec() });
+    await db.run(`INSERT INTO profiles (user_id, status, seeking, created_at, updated_at, notified_at)
+      VALUES (:u, 'draft', 'any', :now, :now, 0) ON CONFLICT(user_id) DO NOTHING`, { ':u': userId, ':now': nowSec() });
     await removeMessage(chatId, messageId);
     const p = await getProfile(userId);
     return p.status === 'draft' && !p.name ? ask(chatId, userId, 'name') : openDating(chatId, userId);
@@ -551,10 +581,10 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
   if (!p || ['underage', 'blocked'].includes(p.status)) { await answer(); return openDating(chatId, userId); }
 
   // Anketa maydonlari
-  const field = { tgname: 'name', g: 'gender', s: 'seeking' }[sub];
+  const field = { tgname: 'name', g: 'gender' }[sub];
   if (field) {
     const val = sub === 'tgname' ? cleanName((await getUser(userId))?.firstName) : args[0];
-    const allowed = { gender: GENDERS, seeking: SEEKING }[field];
+    const allowed = { gender: GENDERS }[field];
     if (!val || (allowed && !Object.hasOwn(allowed, val))) return answer();
     await answer();
     await removeMessage(chatId, messageId);
@@ -634,6 +664,17 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
 
   // Qidiruv
   if (sub === 'next') { await answer(); return showNext(chatId, userId); }
+  if (sub === 'find') {
+    if (!Object.hasOwn(MODES, args[0])) return answer();
+    await answer();
+    const me = await member(chatId, userId);
+    if (!me) return null;
+    if (args[0] !== 'any' && !(await premium(userId))) {
+      return offer(chatId, args[0] === 'f' ? 'Faqat qizlarni qidirish.' : 'Faqat yigitlarni qidirish.');
+    }
+    await save(userId, 'seeking', args[0]);
+    return showNext(chatId, userId);
+  }
   // Olib tashlangan yosh katalogining eski tugmalari
   if (['cats', 'cat', 'all', 'age'].includes(sub)) { await answer(); return openDating(chatId, userId); }
   if (sub === 'likes') { await answer(); return showLikers(chatId, userId); }
@@ -678,12 +719,13 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
 
   // Juftliklar
   if (sub === 'matches') { await answer(); return showMatches(chatId, userId, args[0], null); }
-  if (sub === 'chat' || sub === 'unm' || sub === 'unmy') {
+  if (sub === 'chat' || sub === 'prof' || sub === 'unm' || sub === 'unmy') {
     const match = await myMatch(userId, Number(args[0]));
     if (!match) return answer('⚠️ Juftlik topilmadi.', true);
     const peer = await getProfile(match.peerId);
     if (!peer) return answer('⚠️ Juftlik topilmadi.', true);
     await answer();
+    if (sub === 'prof') return showPeer(chatId, userId, match);
     if (sub === 'chat') {
       if (!(await member(chatId, userId))) return null;
       return showPrompt(chatId, userId, match.peerId, {
@@ -703,6 +745,10 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
 
   // Filtr
   if (sub === 'flt') { await answer(); return showFilter(chatId, userId, null); }
+  if (['frs', 'fr', 'fa', 'fg'].includes(sub) && !(await premium(userId))) {
+    await answer();
+    return showFilter(chatId, userId, null);
+  }
   if (sub === 'frs') {
     await answer();
     return edit(chatId, messageId, '📍 Qaysi viloyatdan qidiramiz?', kb([
@@ -710,9 +756,11 @@ export async function datingButton({ chatId, messageId, userId, sub, args, answe
       ...two(Object.entries(REGIONS).map(([k, v]) => b(v, `d:fr:${k}`))),
     ]));
   }
-  if (sub === 'fr') {
-    if (args[0] !== 'any' && !Object.hasOwn(REGIONS, args[0])) return answer();
-    await save(userId, 'filterRegion', args[0] === 'any' ? null : args[0]);
+  if (sub === 'fr' || sub === 'fa' || sub === 'fg') {
+    const table = { fr: REGIONS, fa: AGES, fg: MODES }[sub];
+    if (args[0] !== 'any' && !Object.hasOwn(table, args[0])) return answer();
+    if (sub === 'fg') await save(userId, 'seeking', args[0]);
+    else await save(userId, sub === 'fr' ? 'filterRegion' : 'filterAge', args[0] === 'any' ? null : args[0]);
     await answer('✅ Saqlandi');
     return showFilter(chatId, userId, messageId);
   }

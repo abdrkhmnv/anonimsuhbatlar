@@ -432,7 +432,7 @@ export default async function handler(query) {
         await tg('editMessageReplyMarkup', {
           chat_id: chatId,
           message_id: messageId,
-          reply_markup: deliveredKeyboard(msg.id, cmd === 'b'),
+          reply_markup: deliveredKeyboard(msg.id, cmd === 'b', msg.matchId),
         });
       } catch (_) {}
       return;

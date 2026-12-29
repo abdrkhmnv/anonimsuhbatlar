@@ -28,10 +28,11 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 
 ## 💞 Anketali tanishuv (18+) — `/tanishuv`
 
-- Anketa: ism, yosh (avval guruh, keyin aniq yosh), jins, kimni qidirishi, joylashuv, rasm (majburiy) va qiziqishlar (ixtiyoriy)
+- Anketa: ism, yosh (avval guruh, keyin aniq yosh), jins, joylashuv, rasm (majburiy) va qiziqishlar (ixtiyoriy)
 - Joylashuv: Telegram orqali yuboriladi yoki poytaxt, Qoraqalpog‘iston va viloyatlar ro‘yxatidan shahar tanlanadi (`lib/geo.js`)
 - Kartada taxminiy masofa ko‘rinadi, yaqinlari oldin chiqadi. Aniq nuqta saqlanmaydi (~2 km gacha yaxlitlanadi)
-- Qidiruv ikki tomonlama moslik bo‘yicha, barcha yoshlar chiqadi; viloyat filtri bor
+- Umumiy qidiruv hammani (barcha jins va yosh) ko‘rsatadi
+- 💎 Premium: faqat qiz yoki yigit qidirish, viloyat va yosh filtri, kim ❤️ bosganini ko‘rish, juft anketasini qayta ochish
 - ❤️ o‘zaro bo‘lsa juftlik ochiladi va yozishma bot ichida ketadi — Telegram username va raqam ko‘rsatilmaydi
 - 18 yoshdan kichik deb yozgan odamga bo‘lim yopiladi
 - Anketaga havola va username yozib bo‘lmaydi; kuniga ko‘pi bilan 100 ta ❤️
