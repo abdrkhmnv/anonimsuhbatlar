@@ -23,6 +23,7 @@ import { editBrand, installBrand, disableEmoji } from '../lib/brand.js';
 import {
   editPanel, editHelp, runCheck, setSession, getSession, createBroadcast,
   runBroadcast, stopBroadcast, progressText, editChannels, editBanned,
+  editUnderage, liftUnderage,
 } from '../lib/admin.js';
 import { logAdmin } from '../lib/audit.js';
 import {
@@ -137,6 +138,13 @@ export default async function handler(query) {
           await api.editMessageReplyMarkup({ chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
         } catch (_) {}
         return;
+      }
+      if (action === 'age') {
+        if (args[0] && await liftUnderage(args[0])) {
+          await logAdmin(userId, `Anketa #${Number(args[0])}: yosh cheklovini olib tashladi`);
+          await answer('🔓 Cheklov olib tashlandi');
+        } else await answer();
+        return editUnderage(chatId, messageId);
       }
       if (action === 'banned') {
         await answer();

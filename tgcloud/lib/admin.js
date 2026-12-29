@@ -238,6 +238,40 @@ export async function editBanned(chatId, messageId) {
     });
 }
 
+// Tanishuvda adashib "18 ga to'lmaganman" deganlar uchun: cheklovni faqat admin olib tashlaydi
+const underageList = () => db.all(
+  "SELECT id, name, age FROM profiles WHERE status = 'underage' ORDER BY updated_at DESC LIMIT 30");
+
+export async function editUnderage(chatId, messageId) {
+  const list = await underageList();
+  return edit(chatId, messageId,
+    '🔓 18 YOSH CHEKLOVI\n\n' + (list.length
+      ? 'Faqat 18 yoshdan kattaligiga ishonsangiz cheklovni olib tashlang. ' +
+        'Bosilgach, odam yoshini qaytadan tanlaydi.'
+      : 'Hozircha hech kim yo‘q.'),
+    {
+      reply_markup: {
+        inline_keyboard: [
+          ...list.map((p) => [{ text: `🔓 ${cut(p.name || 'Ismsiz', 30)} (${p.age} yosh)`, callback_data: `adm:age:${p.id}` }]),
+          ...backKeyboard.inline_keyboard,
+        ],
+      },
+    });
+}
+
+// Telegram ID callback_data’ga yozilmaydi: anketa raqami ishlatiladi
+export async function liftUnderage(profileId) {
+  const p = await db.get("SELECT user_id FROM profiles WHERE id = :id AND status = 'underage'", { ':id': Number(profileId) || 0 });
+  if (!p) return false;
+  await db.run("UPDATE profiles SET status = 'draft', age = NULL WHERE id = :id", { ':id': Number(profileId) });
+  try {
+    await send(p.user_id, '🔓 Tanishuvdagi yosh cheklovi olib tashlandi. /tanishuv ni bosing.');
+  } catch (e) {
+    if (!isUnreachableError(e)) throw e;
+  }
+  return true;
+}
+
 // Tugamagan e'lon bo'lsa, uni panelning o'zidan davom ettirish mumkin
 // Hisobot paneli tugmasi faqat bot egasiga ko'rinadi (shaxsiy chatda chat id = user id)
 async function panelMarkup(chatId) {
@@ -246,6 +280,7 @@ async function panelMarkup(chatId) {
   if (Number((await db.get('SELECT count(*) AS n FROM gifts WHERE refunded = 0'))?.n)) {
     rows.splice(-2, 0, [{ text: '🎁 Eski sovg‘a xaridlari', callback_data: 'adm:gifts' }]);
   }
+  if ((await underageList()).length) rows.splice(-2, 0, [{ text: '🔓 18 yosh cheklovi', callback_data: 'adm:age' }]);
   const last = await db.get('SELECT id, status FROM broadcasts ORDER BY id DESC LIMIT 1');
   if (last?.status === 'running') rows.unshift([{ text: '▶️ E’lonni davom ettirish', callback_data: `bc:cont:${last.id}` }]);
   return { inline_keyboard: rows };
@@ -274,6 +309,7 @@ export const HELP_TEXT =
   'chiqasiz, keyin tasdiqlaysiz.\n\n' +
   '🚩 Shikoyatlar — ko‘rilmagan shikoyatlar; har birini «Ban» yoki «Rad etish» bilan yoping.\n' +
   '⛔ Banlanganlar — banni olib tashlash.\n' +
+  '🔓 18 yosh cheklovi — adashib yoshini noto‘g‘ri belgilaganlarga anketani qayta ochish.\n' +
   '📣 Majburiy obuna — kanal qo‘shish yoki olib tashlash (bot kanalda admin bo‘lishi kerak).\n\n' +
   '💎 Premium sotuvlar — xaridlar; istisno holatda Stars qaytarish. To‘lov murojaatiga xabarni surib javob yozasiz.\n\n' +
   '🎉 Logo va emojilar — botning rasmini va animatsiyali emojilarini o‘rnatish.\n\n' +
