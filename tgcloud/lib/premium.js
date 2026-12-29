@@ -19,13 +19,17 @@ export const TERMS =
   'yoqilmagan yoki bir xarid uchun ikki marta yechilgan bo‘lsa.\n' +
   '4. «Cheksiz» — bot ishlab turgan muddat davomida.\n' +
   '5. Qoidabuzarlik uchun ban qilinganlarga to‘lov qaytarilmaydi.\n' +
-  '6. Premium yuboruvchining kimligini ko‘rsatmaydi.\n' +
-  '7. Muddat tugagach, avto javob yuborilmaydi va qo‘shimcha havolalar ishlamaydi. ' +
-  'Qayta olsangiz, tiklanadi.\n' +
+  '6. Premium anonim xabar yuborgan odamning kimligini ko‘rsatmaydi.\n' +
+  '7. Muddat tugagach, avto javob yuborilmaydi, qo‘shimcha havolalar ishlamaydi, tanishuvdagi ' +
+  'Premium imkoniyatlari yopiladi. Qayta olsangiz, tiklanadi.\n' +
   '8. Narxlar o‘zgarishi mumkin, olingan Premium muddati o‘zgarmaydi.\n\n' +
   'To‘lov bo‘yicha muammo: /paysupport. Telegram yordam xizmati bu xaridlar bo‘yicha yordam bermaydi.';
 
 const FEATURES =
+  '💞 Tanishuvda:\n' +
+  '❤️ Sizga kim ❤️ bosganini ko‘rish\n' +
+  '🔍 Faqat qizlarni yoki yigitlarni qidirish, viloyat va yosh filtri\n' +
+  '👤 Juftingiz anketasini qayta ochish\n\n' +
   '💬 Avto javob — sizga xabar yozgan odamga matningiz darhol javob bo‘lib boradi\n' +
   '🔗 O‘zingiz nom beradigan 3 tagacha havola va ularning statistikasi\n' +
   '📣 Majburiy obunasiz va reklamasiz foydalanish';
@@ -68,7 +72,7 @@ const invoice = (userId, planId) => {
   const plan = PLANS[planId];
   return {
     title: `Premium — ${plan.label}`,
-    description: 'Avto javob, qo‘shimcha havolalar, majburiy obunasiz. Yoqilgach, to‘lov qaytarilmaydi: /terms',
+    description: 'Tanishuv imkoniyatlari, avto javob, qo‘shimcha havolalar. Yoqilgach, to‘lov qaytarilmaydi: /terms',
     payload: `prem:${planId}:${userId}`,
     provider_token: '',
     currency: 'XTR',

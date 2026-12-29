@@ -28,9 +28,11 @@ yuboruvchini bloklashi mumkin. Bot **Telegram Serverless** (tgcloud) platformasi
 
 ## 💞 Anketali tanishuv (18+) — `/tanishuv`
 
-- Anketa: ism, yosh, jins, kimni qidirishi, viloyat, rasm (majburiy) va qiziqishlar (ixtiyoriy)
-- Qidiruv ikki tomonlama moslik bo‘yicha; viloyat va yosh filtri bor
-- 👥 Yosh katalogi: 18–22, 23–27, 28–35, 36+ guruhlari, har birida yangi anketalar soni
+- Anketa: ism, yosh (avval guruh, keyin aniq yosh), jins, joylashuv, rasm (majburiy) va qiziqishlar (ixtiyoriy)
+- Joylashuv: Telegram orqali yuboriladi yoki poytaxt, Qoraqalpog‘iston va viloyatlar ro‘yxatidan shahar tanlanadi (`lib/geo.js`)
+- Kartada taxminiy masofa ko‘rinadi, yaqinlari oldin chiqadi. Aniq nuqta saqlanmaydi (~2 km gacha yaxlitlanadi)
+- Umumiy qidiruv hammani (barcha jins va yosh) ko‘rsatadi
+- 💎 Premium: faqat qiz yoki yigit qidirish, viloyat va yosh filtri, kim ❤️ bosganini ko‘rish, juft anketasini qayta ochish
 - ❤️ o‘zaro bo‘lsa juftlik ochiladi va yozishma bot ichida ketadi — Telegram username va raqam ko‘rsatilmaydi
 - 18 yoshdan kichik deb yozgan odamga bo‘lim yopiladi
 - Anketaga havola va username yozib bo‘lmaydi; kuniga ko‘pi bilan 100 ta ❤️
@@ -72,6 +74,7 @@ tgcloud/
   lib/profile.js             — buyruqlar menyusi va bot tavsifi
   lib/plans.js, premium.js   — tariflar va Premium
   lib/dating.js, match.js    — anketali tanishuv va juftliklar
+  lib/geo.js                 — shaharlar ro‘yxati va masofa
   lib/giftsLegacy.js         — olib tashlangan sovg‘alarning eski xaridlari va qaytarish
   lib/emoji.js, brand.js     — premium emoji va logo (rasmlar: lib/emoji_assets.js)
   handlers/pre_checkout_query.js — to‘lovni tasdiqlash
